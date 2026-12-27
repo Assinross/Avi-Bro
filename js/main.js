@@ -265,7 +265,10 @@
         } else if (m.t === 's' && G) {
           const g = G;
           AB.Sim.applySnapshot(g, m, App.myId);
-          if (App.pendingGuest) { App.pendingGuest = null; beginGame(g, 'guest', App.myId); }
+          const me = g.players.find(q => q.id === App.myId);
+          if (App.pendingGuest && me && me.prof && me.inv) { // ждём полный снимок со своим героем
+            App.pendingGuest = null; beginGame(g, 'guest', App.myId);
+          }
         }
       },
       closed() {

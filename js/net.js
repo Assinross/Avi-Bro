@@ -45,6 +45,24 @@
   Net.available = function () { return local || !!Net.server || typeof window.Peer === 'function'; };
   function wsUrl() { return (location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws'; }
 
+  // Облачный канал PeerJS не принимает сообщения больше ~16 КБ: большие режем на части и собираем у получателя
+  const PART = 5000;
+  function wrapPeer(c, onData) {
+    let buf = [];
+    c.on('data', (d) => {
+      if (!d || d.t !== '_part') { onData(d); return; }
+      if (!d.i) buf = [];
+      buf.push(d.s);
+      if (d.i === d.n - 1) { const s = buf.join(''); buf = []; if (d.n > 0) onData(JSON.parse(s)); }
+    });
+    return { send(d) {
+      const s = JSON.stringify(d);
+      if (s.length <= PART) { c.send(d); return; }
+      const n = Math.ceil(s.length / PART);
+      for (let i = 0; i < n; i++) c.send({ t: '_part', i, n, s: s.slice(i * PART, (i + 1) * PART) });
+    }, close: () => c.close() };
+  }
+
   // ---------- ХОСТ ----------
   // h: { ready(code), guest(), data(msg), guestLeft(), error(text) }
   Net.host = function (h, fresh) {
@@ -94,10 +112,9 @@
     peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* */ } });
     peer.on('connection', (c) => {
       if (Net.conn && Net.open) { c.on('open', () => { c.send({ t: 'full' }); setTimeout(() => c.close(), 400); }); return; }
-      Net.conn = c;
+      const w = Net.conn = wrapPeer(c, (d) => h.data(d));
       c.on('open', () => { Net.open = true; h.guest(); });
-      c.on('data', (d) => h.data(d));
-      c.on('close', () => { if (Net.conn === c) { Net.open = false; h.guestLeft(); } });
+      c.on('close', () => { if (Net.conn === w) { Net.open = false; h.guestLeft(); } });
       c.on('error', () => { /* */ });
     });
   };
@@ -150,9 +167,8 @@
     const to = setTimeout(() => { if (!opened) h.error('Не удалось подключиться. Проверьте код комнаты.'); }, 15000);
     peer.on('open', () => {
       const c = peer.connect(C().PEER_PREFIX + code, { reliable: true, serialization: 'json' });
-      Net.conn = c;
+      Net.conn = wrapPeer(c, (d) => h.data(d));
       c.on('open', () => { opened = true; clearTimeout(to); Net.open = true; h.open(); });
-      c.on('data', (d) => h.data(d));
       c.on('close', () => { clearTimeout(to); Net.open = false; h.closed(); });
     });
     peer.on('error', (e) => { clearTimeout(to); h.error(errText(e)); });
