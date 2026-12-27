@@ -100,6 +100,29 @@
     }
   };
 
+  /* Группа монстров. sq = { form: 'col' | 'row', list } - общий на всех бойцов, первый живой - вожак.
+   * Колонна тянется за вожаком точно от героя, поэтому снаряд с пробиванием проходит через весь ряд. */
+  H.squadUp = function (G, list, form) {
+    const sq = { form, list, a: 0, until: 0 };
+    for (const m of list) m.sq = sq;
+  };
+  // Место бойца в строю: { x, y, k } (k - множитель скорости) или null, если он уже действует сам
+  H.march = function (G, m, np, ranged) {
+    const S = cfg().squad, q = m.sq;
+    q.list = q.list.filter(o => !o.dead && !o.dying);
+    const L = q.list[0], i = q.list.indexOf(m), near = np && m.st === 'chase' ? np.d : Infinity;
+    if (q.list.length < 2 || near < Math.max(S.release, ranged || 0) || (q.until && G.clock > q.until)) { m.sq = null; q.list = q.list.filter(o => o !== m); if (near < Infinity && !q.until) q.until = G.clock + S.hold; return null; }
+    if (m === L) {
+      q.a = near < Infinity ? Math.atan2(m.y - np.p.y, m.x - np.p.x) : m.hd + Math.PI;
+      const last = q.list[q.list.length - 1], len = q.form === 'col' ? (q.list.length - 1) * (m.r * 2 + S.gap) : q.list.length * (m.r + S.gap);
+      return { k: AB.dist(m.x, m.y, last.x, last.y) > len + 45 ? S.wait : 1 }; // вожак поджидает отставших
+    }
+    const step = L.r + m.r + S.gap, side = q.form === 'row' ? Math.ceil(i / 2) * (i % 2 ? 1 : -1) * step : 0, back = q.form === 'col' ? i * step : 0;
+    const x = L.x + Math.cos(q.a) * back - Math.sin(q.a) * side, y = L.y + Math.sin(q.a) * back + Math.cos(q.a) * side;
+    const d = AB.dist(m.x, m.y, x, y), own = L.st === 'chase' ? 1 : 0.4;
+    return { x, y, k: d > 14 ? Math.max(own, S.catchUp) : own };
+  };
+
   // В начале замаха фиксируем направление. Уйти можно и обычным шагом.
   H.melee = function (G, m, dt) {
     const C = cfg();

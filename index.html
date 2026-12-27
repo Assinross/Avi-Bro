@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css?v=hc5">
+  <link rel="stylesheet" href="style.css?v=hc8">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 L28 26 H4 Z' fill='%232e6a3a'/%3E%3Crect x='14' y='24' width='4' height='6' fill='%236b4a2e'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -136,7 +136,8 @@
           <p><b>Сложность</b> выбирается перед игрой: <b>Аркада</b> (по умолчанию — герой крепче, сильнее и быстрее лечится), <b>Хардкор</b> или <b>Выживание</b>.</p>
           <p><b>Хардкор</b>. <kbd>Shift</kbd> - рывок сквозь врагов. Сразу жми <kbd>Q</kbd> для усиленного приёма. На телефоне нажми "Рывок" и кнопку профессии. Уйди из-под замаха и бей, пока у врага бирюзовое кольцо. Каждые 6 побед дают доски и топливо. Ночью иди к голубым фонарям за лечением.</p>
           <p><kbd>Q</kbd> и заклинание <kbd>R</kbd> тратят ману. На 2 и 3 уровнях выбери стихию и манеру боя. <kbd>L</kbd> - экран развития: таланты, слияния и сброс у костра. Отбрасывай врагов в деревья и друг в друга - это больно.</p>
-          <p>Продержитесь <b>99 ночей</b>. Днём исследуйте лес, рубите деревья и ищите сундуки в руинах. Ночью волки уходят, а лес наполняют нежить и тени: скелеты, зомби, лучники, личи — держитесь у костра, он жжёт нежить сильнее.</p>
+          <p><b>Играть одной мышкой:</b> правый клик по рывку, приёму или заклинанию внизу экрана включает автоматический режим. На телефоне нажми "А" рядом с кнопкой.</p>
+          <p>Продержитесь <b>99 ночей</b>, в Хардкоре - <b>30</b>, а дальше по желанию. Днём исследуйте лес, рубите деревья и ищите сундуки в руинах. Ночью волки уходят, а лес наполняют нежить и тени: скелеты, зомби, лучники, личи — держитесь у костра, он жжёт нежить сильнее.</p>
           <h3 class="touchonly">На телефоне</h3>
           <ul class="touchonly">
             <li><b>Джойстик в любом месте экрана</b>: коснитесь и ведите палец</li>
@@ -360,6 +361,7 @@
     <div class="card">
       <h2 id="overTitle">Конец</h2>
       <p id="overText" class="note"></p>
+      <button id="btnGoOn" class="btn gold hidden">Играть дальше</button>
       <button id="btnRetry" class="btn gold">Играть снова</button>
       <button id="btnMenu" class="btn ghost">В меню</button>
     </div>
@@ -372,25 +374,25 @@
     if (!window.Peer) { var s = document.createElement('script'); s.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'; document.head.appendChild(s); }
   </script>
 
-  <script src="config.js?v=hc5"></script>
-  <script src="arcade.js"></script>
-  <script src="survival.js"></script>
+  <script src="config.js?v=hc8"></script>
+  <script src="arcade.js?v=hc8"></script>
+  <script src="survival.js?v=hc8"></script>
   <script src="js/utils.js?v=hc1"></script>
   <script src="js/world.js"></script>
-  <script src="js/skills.js?v=hc5"></script>
+  <script src="js/skills.js?v=hc8"></script>
   <script src="js/survival.js"></script>
-  <script src="js/hardcore.js?v=hc5"></script>
-  <script src="js/paths.js?v=hc5"></script>
-  <script src="js/sim.js?v=hc5"></script>
+  <script src="js/hardcore.js?v=hc8"></script>
+  <script src="js/paths.js?v=hc8"></script>
+  <script src="js/sim.js?v=hc8"></script>
   <script src="js/sprites.js?v=hc2"></script>
   <script src="js/mushrooms.js"></script>
   <script src="js/towns.js"></script>
   <script src="js/buildings.js?v=hc2"></script>
-  <script src="js/fx.js?v=hc5"></script>
-  <script src="js/forest-art.js?v=hc5"></script>
-  <script src="js/render.js?v=hc5"></script>
-  <script src="js/net.js?v=hc6"></script>
-  <script src="js/save.js?v=hc5"></script>
-  <script src="js/main.js?v=hc6"></script>
+  <script src="js/fx.js?v=hc8"></script>
+  <script src="js/forest-art.js?v=hc8"></script>
+  <script src="js/render.js?v=hc8"></script>
+  <script src="js/net.js?v=hc8"></script>
+  <script src="js/save.js?v=hc8"></script>
+  <script src="js/main.js?v=hc8"></script>
 </body>
 </html>

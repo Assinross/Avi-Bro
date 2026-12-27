@@ -46,6 +46,7 @@
     const b = B();
     p._pp = P.points(p);
     for (const id in p.tal) { const d = b.talents[id]; if (d && d.stats) for (const k in d.stats) st[k] = (st[k] || 0) + d.stats[k] * p.tal[id]; }
+    for (const k of p.dirs) { const s = b.paths[k].base; for (const q in s || {}) st[q] = (st[q] || 0) + s[q]; }
     if (P.mark(p, 'far', 0)) st.range += 20;
     if (P.mark(p, 'far', 1)) st.proj += 1;
     if (P.mark(p, 'far', 2)) st.pierce += 1;
@@ -65,7 +66,26 @@
     if ((p.fus || []).length >= b.fuseMax) return [];
     return Object.keys(b.fusions).filter(id => !P.has(p, id) && b.fusions[id].of.every(k => pts[k] >= b.fuseNeed));
   };
-  P.canRank = (p, id) => !!B().talents[id] && P.rank(p, id) < B().maxRank;
+  // Предел ранга: свои направления - до конца, чужие - только в поддержку
+  P.rankMax = (p, id) => ((p.dirs || []).includes(B().talents[id].path) ? B().maxRank : B().otherRank);
+  P.canRank = (p, id) => !!B().talents[id] && P.rank(p, id) < P.rankMax(p, id);
+
+  /* ======================= КНИГА СБОРОК ======================= */
+  // Лучшая ночь каждой пары "стихия + манера" у этого игрока: { 'fire-far': 12 }
+  P.book = function () { try { return JSON.parse(localStorage.getItem('avibro-builds')) || {}; } catch (e) { return {}; } };
+  P.pair = function (p) { const d = p.dirs || [], b = B(); const e = d.find(k => b.paths[k].kind === 'el'), s = d.find(k => b.paths[k].kind === 'st'); return e && s ? e + '-' + s : null; };
+  P.record = function (p, nights) {
+    const k = P.pair(p), bk = P.book(); if (!k || !(nights > (bk[k] || 0))) return;
+    bk[k] = nights; try { localStorage.setItem('avibro-builds', JSON.stringify(bk)); } catch (e) { /* */ }
+  };
+  P.pairs = function () { const b = B(), st = Object.keys(b.paths).filter(k => b.paths[k].kind === 'st'); return P.ELS.flatMap(e => st.map(s => e + '-' + s)); };
+  P.pairName = (k) => k.split('-').map(q => B().paths[q].name).join(' + ');
+  // Что попробовать в следующий раз: ещё не игранное, иначе самое слабое; по возможности другая стихия
+  P.advice = function (p) {
+    const bk = P.book(), now = p && P.pair(p), el = now && now.split('-')[0];
+    const list = P.pairs().filter(k => k !== now).map(k => ({ k, w: (bk[k] || 0) + (k.split('-')[0] === el ? 0.5 : 0) + rnd() * 0.4 }));
+    return list.sort((a, c) => a.w - c.w)[0].k;
+  };
 
   const take = (list) => { let r = rnd() * list.reduce((a, c) => a + c.w, 0), k = 0; while (k < list.length - 1 && r > list[k].w) { r -= list[k].w; k++; } return list.splice(k, 1)[0]; };
   // Карты нового уровня. abCards - готовые варианты навыков { id, lv, iron, w }
@@ -116,6 +136,11 @@
   // Команды экрана "Развитие": вложить свободное очко, сбросить развитие, забыть навык
   P.command = function (G, p, c, x) {
     const b = B();
+    if (c === 'auto') { // x = 'spell:1' - включить, 'spell:0' - выключить
+      const [k, v] = String(x).split(':');
+      if (k === 'dash' || k === 'moveSkill' || k === 'spell') p.auto = Object.assign({}, p.auto, { [k]: +v ? 1 : 0 });
+      return;
+    }
     if (c === 'talup' || c === 'fuseup') {
       if (!(p.bp > 0)) return;
       if (P.take(G, p, c === 'talup' ? { id: x, tal: 1 } : { id: x, fus: 1 })) { p.bp--; if (p.ao) { p.ao = null; S().ensureAbOffers(G, p); } }
@@ -187,6 +212,49 @@
     if (P.has(p, 'comet')) p.echo = { t: G.clock + b.fusions.comet.delay, e, base: base * b.fusions.comet.power };
   };
 
+  /* ======================= АВТОМАТИЧЕСКИЙ РЕЖИМ ======================= */
+  // Враги, по которым стоит бить: видимые, в радиусе, не спящая стража
+  function foes(G, p, r) {
+    return G.monsters.filter(m => !m.dead && !m.dying && (!m.guard || m.st === 'chase') && AB.dist2(p.x, p.y, m.x, m.y) <= (r + m.r) ** 2 && AB.losClear(G, p.x, p.y, m.x, m.y));
+  }
+  function worth(G, p, r, need) {
+    const list = foes(G, p, r), big = H.weaponDamage(G, p) * B().auto.strong;
+    return list.length >= need || list.some(m => m.boss || m.es || m.hp >= big);
+  }
+  // Направление уклонения, если прямо сейчас прилетит удар; иначе null
+  function danger(G, p) {
+    const C = window.CONFIG.HARDCORE, soon = B().auto.dodge;
+    for (const m of G.monsters) {
+      if (!(m.wu > 0 && m.wu <= soon) || m.dying || m.stunT > 0) continue;
+      if (AB.inShape({ sh: 'k', x: m.x, y: m.y, a: m.a, len: m.r + C.reach, w: C.arc }, p.x, p.y, 0)) return Math.atan2(p.y - m.y, p.x - m.x);
+    }
+    for (const t of G.tele) if (!t.fr && !t.warn && t.dur - t.t <= soon && AB.inShape(t, p.x, p.y, 0)) return t.sh === 'c' ? Math.atan2(p.y - t.y, p.x - t.x) : t.a + Math.PI / 2;
+    return null;
+  }
+  P.auto = function (G, p) {
+    const a = p.auto; if (!a) return;
+    const b = B(), M = b.mana, C = window.CONFIG.HARDCORE;
+    if (a.dash && !(p.dashEnd > G.clock)) { const d = danger(G, p); if (d !== null) H.action(G, p, 'dash', d); }
+    if (p.autoT > G.clock || !(a.spell || a.moveSkill)) return;
+    p.autoT = G.clock + 0.12;
+    let save = 0;
+    if (a.spell) {
+      const e = P.spell(p), sp = e && b.spells[e];
+      if (sp && worth(G, p, sp.range || sp.r, b.auto.need.spell)) {
+        if (p.mana >= M.spellCost) { if (!(p.spellEnd > G.clock)) P.cast(G, p); } else save = M.spellCost; // стая рядом: копим на заклинание, Q не съедает ману
+      }
+    }
+    if (a.moveSkill && !save && p.mana >= M.qCost && !(p.moveEnd > G.clock)) {
+      const v = C.moves[p.prof];
+      if (worth(G, p, v.range + H.rank(p) * C.rangeBonus, b.auto.need[p.prof])) H.action(G, p, 'moveSkill');
+    }
+  };
+  // Подсказка: когда приём срабатывает сам
+  P.autoText = function (p, c) {
+    const n = B().auto.need[c === 'spell' ? 'spell' : p.prof];
+    return c === 'dash' ? 'Уклоняется сам перед самым ударом' : 'Бьёт сам: ' + (n > 1 ? `врагов рядом от ${n} или один сильный` : 'враг в радиусе действия');
+  };
+
   /* ======================= УРОН ======================= */
   // Стихия удара: явная, по виду урона, иначе сталь (обычное оружие)
   const elOf = (o) => o.el || (o.src === 'burn' || o.src === 'fire' || o.src === 'aura' ? 'fire' : o.src === 'chain' ? 'storm' : 'steel');
@@ -246,7 +314,7 @@
     const b = B(), F = b.fusions, weapon = o.src === 'weapon' && !o.noProc, magic = !!o.sp, d = AB.dist(p.x, p.y, m.x, m.y) - m.r;
     const chilled = m.slowT > 0 || P.frozen(G, m);
     if (d < b.close && !p.dead && o.src !== 'burn') {
-      const heal = (P.mark(p, 'close', 1) ? 3 : 0) + (P.has(p, 'berserk') && p.hp < p.mhp / 2 ? 3 : 0);
+      const heal = (P.mark(p, 'close', 1) ? b.paths.close.leech : 0) + (P.has(p, 'berserk') && p.hp < p.mhp / 2 ? 3 : 0);
       if (heal) p.hp = Math.min(p.mhp, p.hp + dmg * heal / 100);
     }
     if (o.bolt || o.src === 'chain') {
@@ -298,8 +366,15 @@
     }
     if (m.boss) for (const q of G.players) if (q.tal) { q.bp += B().bossPts; S().msg(G, 'Свободное очко развития за босса! Клавиша L', q.id, '#8ef5e1'); }
   };
+  P.early = function (G) { const h = window.CONFIG.HARDCORE; return Math.min(1, h.early + (1 - h.early) * (G.day - 1) / (h.earlyNights - 1)); };
   // Урон по герою с учётом направлений
-  P.damageIn = (p, dmg, src) => (p.tal && src && src.r && P.mark(p, 'close', 0) && AB.dist(p.x, p.y, src.x, src.y) < B().close ? dmg * 0.88 : dmg);
+  P.damageIn = function (p, dmg, src) {
+    if (!p.tal || !src || !src.r) return dmg;
+    const b = B();
+    if (src.slowT > 0 && p.dirs.includes('frost')) dmg *= 1 - b.paths.frost.numb / 100;
+    if (P.mark(p, 'close', 0) && AB.dist(p.x, p.y, src.x, src.y) < b.close) dmg *= 1 - b.paths.close.guard / 100;
+    return dmg;
+  };
   P.onHurt = function (G, p, src) {
     if (!p.tal) return;
     const F = B().fusions;
@@ -382,6 +457,7 @@
       if (!p.ao && P.due(p) >= 0) S().ensureAbOffers(G, p); // старое сохранение или сброс: выбор направления
       if (p.dead) continue;
       P.gain(p, P.manaRegen(p) * dt);
+      P.auto(G, p);
       if (p.echo && p.echo.t <= G.clock) { const c = p.echo; p.echo = null; spellStrike(G, p, c.e, c.base); }
       if (P.has(p, 'flamebody') && !(p.flameCd > G.clock)) {
         p.flameCd = G.clock + 0.5; const w = H.weaponDamage(G, p) * F.flamebody.power;

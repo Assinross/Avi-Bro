@@ -43,7 +43,8 @@
     if (AB.Hardcore.on()) {
       const move = C().HARDCORE.moves[me.prof];
       AB.FX.toast((App.touch ? '' : 'Q · ') + move.name + ' - ' + move.desc, '#ffdc94');
-      AB.FX.toast(App.touch ? 'Рывок и сразу приём = +50% урона' : 'Shift - рывок, сразу Q - +50% урона. Приёмы тратят ману', '#99f7e6');
+      AB.FX.toast(App.touch ? 'Кнопка "А" рядом с приёмом - он будет срабатывать сам' : 'Правый клик по приёму внизу - он будет срабатывать сам', '#99f7e6');
+      if (!me.auto) { let au = {}; try { au = JSON.parse(localStorage.getItem('avibro-auto')) || {}; } catch (e) { /* */ } for (const k in au) if (AUTO[k] && au[k]) sendCmd('auto', k + ':1'); }
     } else {
       AB.FX.toast(App.touch ? 'Выживите 99 ночей! Победы дают опыт' : 'Выживите 99 ночей! Опыт за победы над монстрами открывает боевые навыки', '#ffe7a8');
       AB.FX.toast(App.touch ? 'Джойстик слева, тап — идти или взять. Оружие бьёт само' : 'Движение: левый клик / стрелки. Оружие бьёт само, топор сам рубит деревья', '#cfe0ff');
@@ -59,7 +60,7 @@
     setAutoPick(App.autoPick, true);
     // мобильное состояние
     App.mobPanel = null; App.joy = null; App.tw = {}; App.tapSlot = null; App.lp = null;
-    App.showGear = false; App.gearSel = null; App.gearSig = null; App.showPaths = false; App.pathsSig = null;
+    App.showGear = false; App.gearSel = null; App.gearSig = null; App.showPaths = false; App.pathsSig = null; App.bookDay = G.day;
     if (App.touch) {
       App.goFull();
       if (innerHeight > innerWidth) AB.FX.toast('Удобнее играть, повернув телефон горизонтально', '#ffe7a8');
@@ -430,7 +431,11 @@
     cv.addEventListener('mouseleave', () => { App.mouse.onCanvas = false; });
     cv.addEventListener('mousedown', (e) => {
       AB.Sound.unlock();
-      if (e.button === 2 && App.state === 'play' && App.G) { secondaryAt(); return; }
+      if (e.button === 2 && App.state === 'play' && App.G) {
+        const hit = !App.buildMode && !App.paused && uiHit(e.clientX, e.clientY);
+        if (hit && AUTO[hit.c]) { toggleAuto(hit.c); return; } // правый клик по приёму - автоматический режим
+        secondaryAt(); return;
+      }
       if (e.button !== 0 || App.state !== 'play' || App.paused) return;
       primaryAt(e.clientX, e.clientY, false);
     });
@@ -621,6 +626,17 @@
       sendCmd(c, App.walkAngle ?? p.a);
     } else sendCmd(c, 0);
   }
+  // Автоматический режим приёмов. Выбор запоминается и включается в следующем забеге
+  const AUTO = { dash: 'Рывок', moveSkill: 'Приём', spell: 'Заклинание' };
+  function toggleAuto(c) {
+    const p = App.me(); if (!p || !AB.Hardcore.on()) return;
+    const on = !(p.auto && p.auto[c]), s = p.tal && AB.Paths.spell(p);
+    const name = c === 'moveSkill' ? C().HARDCORE.moves[p.prof].name : c === 'spell' && s ? C().HARDCORE.build.spells[s].name : AUTO[c];
+    AB.Sound.play('click', 1);
+    sendCmd('auto', c + ':' + (on ? 1 : 0));
+    AB.FX.toast(name + (on ? ' - авто. ' + (c === 'spell' && !s ? 'Заработает, когда откроется' : AB.Paths.autoText(p, c)) : ' - вручную'), on ? '#8ef5e1' : '#cfe0ff');
+    try { localStorage.setItem('avibro-auto', JSON.stringify(Object.assign({}, p.auto, { [c]: on ? 1 : 0 }))); } catch (e) { /* */ }
+  }
   function sendCmd(c, x) {
     if (App.mode === 'guest') AB.Net.send({ t: 'cmd', c, x, y: 0 });
     else AB.Sim.command(App.G, App.myId, c, x, 0);
@@ -637,6 +653,7 @@
     if (c.c === 'm:panel') { App.mobPanel = App.mobPanel === c.v ? null : c.v; return; }
     if (c.c === 'm:nop') return;
     if (c.c === 'dash' || c.c === 'moveSkill' || c.c === 'spell') { combatAction(c.c); return; }
+    if (c.c === 'm:auto') { toggleAuto(c.v); return; }
     if (c.c === 'm:run') { App.runMob = !App.runMob; AB.FX.toast(App.runMob ? 'Бег включён — сытость тратится в 4 раза быстрее' : 'Шагом', '#bfe4ff'); return; }
     if (c.c === 'm:cancelbuild') { App.buildMode = null; return; }
     if (c.c === 'eat' && !c.v) { command('eat'); return; }
@@ -740,7 +757,7 @@
     box.classList.remove('hidden');
     $('btnLater').classList.remove('hidden'); $('btnReroll').classList.toggle('hidden', !!(me.ao[0].gift || me.ao[0].dir));
     if (sig === App.lvSig) return;
-    App.lvSig = sig;
+    App.lvSig = sig; $('lvCards').classList.remove('four');
     rerollButton(me.arr);
     if (AB.Hardcore.on() && me.ao[0].gift) {
       $('lvTitle').className = 'lvtitle ab';
@@ -1149,13 +1166,16 @@
     const el0 = PB().paths[me.ao[0].id].kind === 'el';
     $('lvTitle').className = 'lvtitle ab';
     $('lvTitle').textContent = el0 ? 'Выбери стихию' : 'Выбери манеру боя';
-    $('lvSub').textContent = (el0 ? 'Она задаёт твою магию и заклинание R. ' : 'Она решает, где тебе стоять в бою. ') + 'Таланты выбранного направления выпадают чаще, остальные тоже можно брать. Передумаешь - сброс у костра. ' + choiceNote();
+    $('lvSub').textContent = (el0 ? 'Она задаёт твою магию и заклинание R. ' : 'Она решает, где тебе стоять в бою. ') + 'Таланты выбранного направления растут до 5 ранга, остальных - до 2. Передумаешь - сброс у костра. ' + choiceNote();
     const cards = $('lvCards'); cards.innerHTML = '';
+    cards.classList.toggle('four', me.ao.length === 4);
     me.ao.forEach((o, i) => {
+      const bk = AB.Paths.book(), ks = AB.Paths.pairs().filter(k => k.split('-')[el0 ? 0 : 1] === o.id && (el0 || k.split('-')[0] === (me.dirs || [])[0]));
+      const best = Math.max(0, ...ks.map(k => bk[k] || 0)), note = best ? `Твой рекорд: ночей ${best}` + (el0 ? ` · испытано ${ks.filter(k => bk[k]).length} из 3` : '') : 'Ещё не испытано';
       const d = PB().paths[o.id], tl = Object.values(PB().talents).filter(t => t.path === o.id), el = document.createElement('div');
       el.className = 'skill'; el.style.borderColor = d.color; el.style.background = `linear-gradient(160deg,${d.color}33,#091425 75%)`;
       el.innerHTML = `<div class="key">${i + 1}</div><div class="sico" style="color:${d.color}">${d.icon}</div><div class="sname" style="color:${d.color}">${d.name}</div>
-        <div class="sline">${d.desc}</div><div class="snote">Таланты: ${tl.map(t => t.name).join(', ')}</div>`;
+        <div class="sline">${d.desc}</div><div class="snote">Таланты: ${tl.map(t => t.name).join(', ')}</div><div class="ptag" style="color:${best ? '#ffd24a' : '#8ef5e1'}">${note}</div>`;
       el.addEventListener('click', () => pickAbility(i));
       cards.appendChild(el);
     });
@@ -1190,14 +1210,15 @@
     $('pathsTop').innerHTML = `<div>${(me.dirs || []).length ? 'Твой путь: ' + me.dirs.map(pathName).join(' + ') : 'Направление выбирается на 2 и 3 уровнях опыта'}</div>
       <div>Мана <b style="color:#6fb6ff">${Math.round(P.manaMax(me))}</b>, +${P.manaRegen(me).toFixed(1)}/с · Q - ${b.mana.qCost}, R - ${b.mana.spellCost}</div>
       <div>R: ${sp ? `<b style="color:${b.paths[sp].color}">${b.spells[sp].name}</b> - ${b.spells[sp].desc.toLowerCase()}` : `откроется на ${b.marks[0]} очках стихии${e ? ` (${b.paths[e].name}: ${pts[e]})` : ''}`}</div>
+      <div>Книга сборок: ${P.pairs().filter(k => P.book()[k]).length} из 12</div>
       ${me.bp > 0 ? `<div class="bpts">Свободных очков: ${me.bp} - жми на талант</div>` : ''}`;
     $('pathsGrid').innerHTML = Object.keys(b.paths).map(k => {
       const d = b.paths[k], n = pts[k], own = (me.dirs || []).includes(k);
       return `<div class="pathcol${own ? ' own' : ''}" style="--pc:${d.color}"><div class="pathhead">${d.icon} ${d.name}<b>${n}</b></div>
         <div class="pathbar"><i style="width:${Math.min(100, n * 10)}%"></i>${b.marks.map(m => `<s style="left:${m * 10}%"></s>`).join('')}</div>
         ${Object.keys(b.talents).filter(id => b.talents[id].path === k).map(id => {
-          const t = b.talents[id], r = P.rank(me, id), up = me.bp > 0 && r < b.maxRank;
-          return `<button class="tal${r ? ' has' : ''}${up ? ' up' : ''}" data-tal="${id}" ${up ? '' : 'disabled'}><b>${t.name}</b><span class="pips">${'●'.repeat(r)}${'○'.repeat(b.maxRank - r)}</span><small>${P.text(t, r || 1)}</small></button>`;
+          const t = b.talents[id], r = P.rank(me, id), top = Math.max(r, P.rankMax(me, id)), up = me.bp > 0 && r < top;
+          return `<button class="tal${r ? ' has' : ''}${up ? ' up' : ''}" data-tal="${id}" ${up ? '' : 'disabled'}><b>${t.name}</b><span class="pips">${'●'.repeat(r)}${'○'.repeat(top - r)}</span><small>${P.text(t, r || 1)}</small></button>`;
         }).join('')}
         ${d.marks.map((m, i) => `<div class="pmark${n >= b.marks[i] ? ' on' : ''}"><b>${b.marks[i]}</b> ${m}</div>`).join('')}</div>`;
     }).join('');
@@ -1405,7 +1426,9 @@
         smoothRemote(G, dt);
       }
     }
+    if (AB.Hardcore.on() && me && App.state === 'play' && G.day !== App.bookDay) { App.bookDay = G.day; AB.Paths.record(me, G.day - 1); } // рассвет: обновляем книгу сборок
     if (G.over && App.state === 'play') gameOver(G);
+    else if (!G.over && App.state === 'over') { App.state = 'play'; show(null); } // забег продолжен после победы
     animateEntities(G, dt);
     // камера
     if (me) {
@@ -1494,6 +1517,16 @@
         ? `Вы пережили все ${C().NIGHTS_TO_WIN} ночей!`
         : `Пережито ночей: ${Math.max(0, ti.day - 1)}. Монстров побеждено: ${G.stats.kills}.`;
     }
+    const hc = AB.Hardcore.on() ? App.me() : null;
+    if (hc) {
+      const P = AB.Paths, k = P.pair(hc), n = Math.max(0, ti.day - 1), was = k ? P.book()[k] || 0 : 0;
+      P.record(hc, n);
+      const tried = P.pairs().filter(q => P.book()[q]).length;
+      $('overText').innerHTML = (win ? `Ты пережил ${n} ночей! Можно играть дальше, пока держишься.` : `Пережито ночей: ${n}. Монстров побеждено: ${G.stats.kills}.`)
+        + (k ? `<br>Сборка: <b>${P.pairName(k)}</b>${n > was || win ? ' - твой рекорд' : `, рекорд ${was}`}` : '')
+        + `<br>Книга сборок: ${tried} из 12.<br>В следующий раз попробуй: <b>${P.pairName(P.advice(hc))}</b>`;
+    }
+    $('btnGoOn').classList.toggle('hidden', !(win && hc && App.mode !== 'guest'));
     $('btnRetry').classList.toggle('hidden', App.mode !== 'solo');
     const overG = G;
     setTimeout(() => { if (App.G === overG && overG.over) show('over'); }, 1200);
@@ -1595,6 +1628,7 @@
     bind('btnSave', () => saveGame(false, true));
     window.addEventListener('beforeunload', () => { if (App.state === 'play') saveGame(true); });
     bind('btnRetry', soloEntry);
+    bind('btnGoOn', () => { if (App.G && App.G.over === 'win') { App.G.over = null; saveGame(); } });
     $('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('btnJoin').click(); });
 
     startAttract();

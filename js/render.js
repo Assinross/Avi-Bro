@@ -3059,6 +3059,7 @@
         } else { ctx.fillStyle = ok ? c : '#becbda'; ctx.font = 'bold 13px system-ui'; ctx.fillText((mobile ? '' : 'R   ') + nm, x + w / 2, y + height / 2 - 2, w - 10); }
         ctx.fillStyle = c; ctx.fillRect(x + 9, y + height - 6, (w - 18) * (spell ? Math.min(1, mana / bm.spellCost) : 0), 2);
         click(x, y, w, height, 'spell', 0);
+        autoMark(ctx, G, p, 'spell', x, y, w, height, c, click, mobile);
         break;
       }
       const low = i && mana < bm.qCost;
@@ -3079,12 +3080,54 @@
       } else ctx.fillText(key + (left ? left.toFixed(1) + ' с' : name), x + w / 2, y + height / 2 - 2);
       ctx.fillStyle = color; ctx.fillRect(x + 9, y + height - 6, (w - 18) * (i ? Math.min(1, mana / bm.qCost) : Math.max(0, 1 - left / h.dashCd)), 2);
       click(x, y, w, height, i ? 'moveSkill' : 'dash', 0);
+      autoMark(ctx, G, p, i ? 'moveSkill' : 'dash', x, y, w, height, i ? '#ffcd73' : '#7eeadd', click, mobile);
       if (!i && !mobile) (p.gifts || []).forEach((id, j) => ctx.drawImage(S().giftIcon(id, h.paths[id].color), x + 7 + j * 23, size ? y - 41 : y + height + 20, 22, 22));
       if (mobile) y -= height + 8; else x += w + 8;
     }
+    if (!mobile) autoTip(ctx, p, x - 2 * (w + 8), y, w, height, 8, !!size);
     ctx.restore();
   }
 
+  // Автоматический режим: по краю кнопки бегут огни, при срабатывании - вспышка. На телефоне рядом переключатель "А"
+  function autoMark(ctx, G, p, c, x, y, w, h, color, click, mobile) {
+    const on = !!(p.auto && p.auto[c]), t = R.time;
+    ctx.save();
+    if (on) {
+      const len = 2 * (w + h) - 16, end = (c === 'dash' ? p.dashEnd : c === 'spell' ? p.spellEnd : p.moveEnd) || 0;
+      const full = c === 'dash' ? C().HARDCORE.dashCd : c === 'spell' ? 1 : C().HARDCORE.moves[p.prof].cd, k = AB.clamp(1 - (full - (end - G.clock)) / 0.45, 0, 1);
+      ctx.lineCap = 'round'; ctx.setLineDash([len * 0.13, len * 0.37]); ctx.lineDashOffset = -t * len * 0.28;
+      for (const [lw, col, a] of [[7, color, 0.35], [3, '#ffffff', 1]]) { ctx.globalAlpha = a; ctx.strokeStyle = col; ctx.lineWidth = lw; roundRect(ctx, x, y, w, h, 9); ctx.stroke(); }
+      ctx.setLineDash([]);
+      if (end > G.clock && k > 0) { const g = (1 - k) * 12; ctx.globalAlpha = k; ctx.strokeStyle = color; ctx.lineWidth = 4 * k + 1; roundRect(ctx, x - g, y - g, w + g * 2, h + g * 2, 9 + g); ctx.stroke(); ctx.globalAlpha = k * 0.35; ctx.fillStyle = color; ctx.fill(); }
+      if (!mobile) {
+        ctx.globalAlpha = 1; ctx.fillStyle = color; roundRect(ctx, x + w - 33, y - 7, 36, 14, 7); ctx.fill();
+        ctx.fillStyle = '#081420'; ctx.font = 'bold 10px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('АВТО', x + w - 15, y + 0.5);
+      }
+    }
+    if (mobile) {
+      const bx = x - 34, r = 13, cx = bx + 15, cy = y + h / 2;
+      ctx.globalAlpha = 1; ctx.fillStyle = on ? color : 'rgba(10,18,15,0.82)'; ctx.beginPath(); ctx.arc(cx, cy, r, 0, TAU); ctx.fill();
+      ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.stroke();
+      ctx.fillStyle = on ? '#081420' : color; ctx.font = 'bold 13px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('А', cx, cy + 0.5);
+      click(bx - 6, y, 38, h, 'm:auto', c);
+    }
+    ctx.restore();
+  }
+  // Подсказка под мышкой: что делает приём и когда сработает сам
+  function autoTip(ctx, p, x, y, w, h, gap, up) {
+    const m = AB.App.mouse, K = R.hudK || 1; if (!m || !m.onCanvas || !p.tal) return;
+    const i = Math.floor((m.x / K - x) / (w + gap)); if (i < 0 || i > 2 || m.x / K > x + i * (w + gap) + w || m.y / K < y || m.y / K > y + h) return;
+    const c = ['dash', 'moveSkill', 'spell'][i], H = C().HARDCORE, e = AB.Paths.spell(p), sp = e && H.build.spells[e], on = p.auto && p.auto[c];
+    const lines = [c === 'dash' ? 'Рывок - бесплатно' : c === 'moveSkill' ? `${H.moves[p.prof].name} - ${H.build.mana.qCost} маны` : sp ? `${sp.name} - ${H.build.mana.spellCost} маны` : 'Заклинание - нужно 3 очка стихии',
+      AB.Paths.autoText(p, c), on ? 'Правый клик - выключить авто' : 'Правый клик - включить авто'];
+    ctx.save(); ctx.font = 'bold 12px "Nunito", system-ui';
+    const tw = Math.max(...lines.map(l => ctx.measureText(l).width)) + 24, tx = Math.max(10, x + i * (w + gap) + w / 2 - tw / 2), ty = up ? y - 92 : y + h + 24;
+    panel(ctx, tx, ty, tw, 64, 9); ctx.textAlign = 'left'; ctx.textBaseline = 'middle';
+    lines.forEach((l, j) => { ctx.fillStyle = ['#ffffff', '#b8c8d8', on ? '#ff9d7a' : '#8ef5e1'][j]; ctx.fillText(l, tx + 12, ty + 14 + j * 18); });
+    ctx.restore();
+  }
+  // "День 5 / 30"; после победы в Хардкоре - просто номер дня
+  const dayOf = (ti, sep) => ti.day > C().NIGHTS_TO_WIN ? ti.day + '' : ti.day + sep + C().NIGHTS_TO_WIN;
   // Подпись кнопки отложенного выбора
   const pickLabel = (p) => p.ao[0].dir ? 'Выбери путь' : `+${p.aq} ${p.ao[0].gift ? 'дар рывка' : p.ao.some(o => o.mast) ? 'мастерство' : AB.Hardcore.on() ? 'усиление' : 'боевой навык'}`;
   // Шкала маны с делениями: сколько приёмов Q можно сделать прямо сейчас
@@ -3163,7 +3206,7 @@
     panel(ctx, 14, 14, 270, wide ? 168 : 134);
     ctx.font = 'bold 26px "Nunito", system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
     if (wide) ctx.font = '900 32px "Nunito", system-ui';
-    ctx.fillText(`${wide ? 'День' : ti.isNight ? 'Ночь' : 'День'} ${ti.day} / ${cfg.NIGHTS_TO_WIN}`, 28, 38);
+    ctx.fillText(`${wide ? 'День' : ti.isNight ? 'Ночь' : 'День'} ${dayOf(ti, ' / ')}`, 28, 38);
     if (AB.WX) { // погода — отдельной плашкой справа от блока состояния
       const wt = `${AB.WX.icon || ''} ${AB.WX.name}`; ctx.font = 'bold 14px "DejaVu Sans", "Nunito", system-ui'; const ww = ctx.measureText(wt).width + 22;
       panel(ctx, 292, 14, ww, 32, 10); ctx.textAlign = 'left'; ctx.fillStyle = AB.WX.color || '#fff'; ctx.fillText(wt, 303, 31);
@@ -3373,7 +3416,7 @@
         lines[4] = [rank < h.ranks.length ? 'Усиль Q: опыт ур. ' + h.ranks[rank] : 'Приём усилен до предела', null];
       }
       if (wide) {
-        lines[0][0] = 'Выжить ' + cfg.NIGHTS_TO_WIN + ' ночей';
+        lines[0][0] = ti.day > cfg.NIGHTS_TO_WIN ? 'Бесконечный лес' : 'Выжить ' + cfg.NIGHTS_TO_WIN + ' ночей';
         lines[1][1] = (G.hunt || 0) >= cfg.HARDCORE.kills;
         if (ti.isNight) lines[2][1] = G.W.lamps.every(d => G.lit & d.bit);
         lines[4][1] = AB.Hardcore.rank(me) >= cfg.HARDCORE.ranks.length;
@@ -3610,8 +3653,8 @@
     panel(ctx, 8, 8, 196, 64, 12);
     drawFps(ctx, 212, 18); // справа от панели состояния
     ctx.textAlign = 'left'; ctx.font = 'bold 14px "Nunito", system-ui'; ctx.fillStyle = '#fff';
-    ctx.fillText(`${ti.isNight ? 'Ночь' : 'День'} ${ti.day}/${cfg.NIGHTS_TO_WIN}`, 16, 21);
-    if (AB.WX && AB.WX.icon) { const dw = ctx.measureText(`${ti.isNight ? 'Ночь' : 'День'} ${ti.day}/${cfg.NIGHTS_TO_WIN}`).width; ctx.font = 'bold 13px "DejaVu Sans", system-ui'; ctx.fillStyle = AB.WX.color; ctx.fillText(AB.WX.icon, 22 + dw, 21); }
+    ctx.fillText(`${ti.isNight ? 'Ночь' : 'День'} ${dayOf(ti, '/')}`, 16, 21);
+    if (AB.WX && AB.WX.icon) { const dw = ctx.measureText(`${ti.isNight ? 'Ночь' : 'День'} ${dayOf(ti, '/')}`).width; ctx.font = 'bold 13px "DejaVu Sans", system-ui'; ctx.fillStyle = AB.WX.color; ctx.fillText(AB.WX.icon, 22 + dw, 21); }
     ctx.textAlign = 'right'; ctx.font = '600 11px "Nunito", system-ui'; ctx.fillStyle = ti.isNight ? '#9fb8ff' : '#ffd98a';
     ctx.fillText(`${ti.isNight ? 'рассвет' : 'ночь'} ${Math.ceil(ti.phaseLeft)} с`, 196, 21);
     if (me) {
@@ -3723,7 +3766,7 @@
     if (panelOpen === 'map') { const sz = Math.min(200, SH - py0 - 150, SW - 24); minimap(ctx, G, me, SW, SH, { x: SW - 14 - sz, y: py0 + 6, sz }); swallow(SW - 20 - sz, py0, sz + 12, sz + 12); }
     if (me && panelOpen === 'map') {
       const opened = G.W.sites.filter(s => s.opened).length;
-      const lines = [[`Пережито ночей: ${Math.max(0, ti.day - 1)} из ${cfg.NIGHTS_TO_WIN}`], [`Боевые навыки: ${AB.Sim.abLearned(me)} / ${cfg.ABILITY_MAX}`], [`Сундуки: ${opened} / ${G.W.sites.length}`], [`Монстров убито: ${G.stats.kills}`], [`Умений: ${(me.skills || []).length} · костёр ур. ${G.fireLevel || 1}`]];
+      const lines = [[`Пережито ночей: ${Math.max(0, ti.day - 1)}${ti.day > cfg.NIGHTS_TO_WIN ? '' : ' из ' + cfg.NIGHTS_TO_WIN}`], [`Боевые навыки: ${AB.Sim.abLearned(me)} / ${cfg.ABILITY_MAX}`], [`Сундуки: ${opened} / ${G.W.sites.length}`], [`Монстров убито: ${G.stats.kills}`], [`Умений: ${(me.skills || []).length} · костёр ур. ${G.fireLevel || 1}`]];
       // цели — рядом с картой: слева от неё на широком экране, под ней на узком
       const msz = Math.min(200, SH - py0 - 150, SW - 24), pw = 230, ph = 18 + lines.length * 20;
       const wide = SW - msz - 30 - pw > 220;

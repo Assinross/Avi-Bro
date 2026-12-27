@@ -333,3 +333,5 @@ body.touch #trader { justify-content: flex-end; align-items: flex-end; padding-b
 .nettag.hidden, body.touch .nettag { display: none; }
 .nettag .btn { margin: 0; }
 .xmini { background: none; border: 0; color: #cdd8e6; font-size: 15px; cursor: pointer; }
+
+@media (min-width: 900px) { #lvCards.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }

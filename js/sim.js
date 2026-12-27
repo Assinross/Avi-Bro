@@ -377,9 +377,10 @@
     G.team = AB.Skills.team(G);
     if (ti.isNight && !prevNight) onNight(G);
     if (!ti.isNight && prevNight) {
-      if (prevDay >= cfg.NIGHTS_TO_WIN) { G.over = 'win'; Sim.fx(G, { k: 'over', s: 'win' }); return; }
+      if (prevDay >= cfg.NIGHTS_TO_WIN && !H.on()) { G.over = 'win'; Sim.fx(G, { k: 'over', s: 'win' }); return; }
       onDawn(G, prevDay);
       dailyEconomy(G);
+      if (H.on() && prevDay >= cfg.NIGHTS_TO_WIN && !G.won) { G.won = 1; G.over = 'win'; Sim.fx(G, { k: 'over', s: 'win' }); return; } // победа, но забег можно продолжить
     }
     updateWeather(G, dt);
     updatePlayers(G, dt);
@@ -425,7 +426,7 @@
       for (const p of G.players) p.mo = (!cfg.MERCHANT.onlyHunter || p.st.shopBuild > 0) ? merchantOffers(G, p) : [];
       Sim.msg(G, 'К лагерю пришёл торговец! Он уйдёт с наступлением ночи', -1, '#ffd24a');
     }
-    Sim.msg(G, `Рассвет! Пережито ночей: ${prevDay} из ${cfg.NIGHTS_TO_WIN}`, -1, '#ffd98a');
+    Sim.msg(G, `Рассвет! Пережито ночей: ${prevDay}` + (prevDay > cfg.NIGHTS_TO_WIN ? '' : ` из ${cfg.NIGHTS_TO_WIN}`), -1, '#ffd98a');
     if (G.W.towns && G.W.towns.length) Sim.restockTowns(G);
     G.monsters.forEach(m => { if (!m.boss) m.hunter = false; if (m.type === 'shade') m.dying = 1.2; });
     if (AB.Survival.on(G)) AB.Survival.dawn(G); // Выживание: непобеждённый босс уходит, бросок обвала биржи
@@ -811,7 +812,7 @@
     if (p.sh > 0) { const ab = Math.min(p.sh, dmg); p.sh -= ab; dmg -= ab; if (dmg <= 0.01) { Sim.fx(G, { k: 'block', x: p.x, y: p.y }); return; } }
     }
     if (H.on()) {
-      dmg = Math.min(PA.damageIn(p, dmg, src), p.mhp * cfg.HARDCORE.hitLimit);
+      dmg = Math.min(PA.damageIn(p, dmg, src) * PA.early(G), p.mhp * cfg.HARDCORE.hitLimit);
       p.graceEnd = G.clock + cfg.HARDCORE.grace;
     }
     p.hp -= dmg;
@@ -1702,6 +1703,8 @@
       if (m.sp) { specialStep(G, m, dt); continue; }
       const frozen = AB.Survival.on(G) && (m.wu > 0 || m.rec > 0); // Выживание: замах/восстановление - монстр стоит
       let tx = null, ty = null, sp = m.speed * (m.slowT > 0 ? 1 - m.slowPct / 100 : 1) * (AB.WX ? AB.WX.speed * AB.WX.monSpeed : 1) * (frozen ? 0 : 1);
+      const sp0 = sp;
+      let march = null; // строй группы (Хардкор)
       let sight = def.sight * (G.isNight ? 1.3 : 1) * (AB.WX ? AB.WX.sight : 1);
       if (m.hunter) sight = 1200;
       if (H.on() && m.guard && m.st !== 'chase') sight = Math.min(sight, cfg.HARDCORE.sight);
@@ -1745,6 +1748,10 @@
         }
         if (m.pause <= 0) { tx = m.wx; ty = m.wy; sp *= 0.38; }
       }
+      if (H.on() && m.sq && m.st !== 'return') {
+        march = H.march(G, m, np, def.ranged ? def.ranged.range : 0);
+        if (march) { if (march.x !== undefined) { tx = march.x; ty = march.y; sp = sp0 * march.k; } else sp *= march.k; }
+      }
       // суперудар монстра (с подсказкой на земле)
       const SP = cfg.MONSTER_SPECIALS[m.type];
       if (SP && m.st === 'chase' && np) {
@@ -1768,10 +1775,11 @@
       let want = 0, da = m.hd;
       if (tx !== null) {
         const dx = tx - m.x, dy = ty - m.y, d = Math.hypot(dx, dy);
-        const stopD = m.st === 'chase' ? m.r + cfg.PLAYER_RADIUS + 2 : 4;
+        const slot = march && march.x !== undefined;
+        const stopD = slot ? 3 : m.st === 'chase' ? m.r + cfg.PLAYER_RADIUS + 2 : 4;
         da = Math.atan2(dy, dx);
         if (d > stopD) {
-          const weave = cfg.MONSTER_WEAVE * (m.st === 'chase' ? Math.min(1, d / 150) : 1.5);
+          const weave = (march ? 0 : cfg.MONSTER_WEAVE) * (m.st === 'chase' ? Math.min(1, d / 150) : 1.5);
           da += Math.sin(G.clock * 2.3 + m.phase) * weave;
           if (m.stuck > 0) { da += m.side * 1.1; m.stuck -= dt; }
           da = avoid(G, m, da);
@@ -2555,18 +2563,30 @@
       let r = rnd() * table.reduce((s, e) => s + e.weight, 0), k = 0;
       while (r > table[k].weight) { r -= table[k].weight; k++; }
       const type = table[Math.min(k, table.length - 1)].type;
-      let n = type === 'spider' ? 3 : 1;
+      let n = type === 'spider' ? 3 : 1, form = null;
+      const SQ = H.on() ? cfg.HARDCORE.squad : null;
       if (H.on() && G.isNight && !(G.waveEnd > G.clock)) {
         G.waveEnd = G.clock + cfg.HARDCORE.wave;
         n = Math.min(max - roamers, cfg.HARDCORE.pack);
+        if (rnd() < SQ.chance) {
+          n = Math.min(max - roamers, SQ.max, SQ.size + Math.floor((G.day - 1) / SQ.dayGrow));
+          if (n > 1) form = rnd() < SQ.column ? 'col' : 'row';
+        }
         const dir = ['востока', 'юго-востока', 'юга', 'юго-запада', 'запада', 'северо-запада', 'севера', 'северо-востока'][Math.round(a * 8 / TAU) % 8];
-        if (n > 1) Sim.msg(G, 'Стая с ' + dir + '!', p.id, '#ff997c');
+        if (n > 1) Sim.msg(G, (form === 'col' ? 'Колонна с ' : form === 'row' ? 'Шеренга с ' : 'Стая с ') + dir + '!', p.id, '#ff997c');
+      } else if (SQ && !G.isNight && rnd() < SQ.day) {
+        n = Math.min(max - roamers, cfg.HARDCORE.pack);
+        if (n > 1) form = rnd() < SQ.column ? 'col' : 'row';
       }
+      const team = [];
       for (let j = 0; j < n; j++) {
         const m = Sim.spawnMonster(G, type, x + j * 14, y + (j % 2) * 12, false, depth);
         if (G.isNight) m.hunter = true;
         if (H.on()) PA.spawned(G, m);
+        if (form) { m.hp *= SQ.hp; m.maxHp *= SQ.hp; m.dmg *= SQ.dmg; }
+        team.push(m);
       }
+      if (form) H.squadUp(G, team, form);
       return;
     }
   }
@@ -2596,7 +2616,7 @@
     const p = G.players.find(q => q.id === pid);
     if (!p || G.over) return;
     if (p.dead && c !== 'pick' && c !== 'apick') return; // мёртвый ничего не тратит и не строит
-    if (H.on() && (c === 'talup' || c === 'fuseup' || c === 'respec' || c === 'forget')) { PA.command(G, p, c, x); return; }
+    if (H.on() && (c === 'talup' || c === 'fuseup' || c === 'respec' || c === 'forget' || c === 'auto')) { PA.command(G, p, c, x); return; }
     if (H.on() && (c === 'dash' || c === 'moveSkill' || c === 'spell')) { H.action(G, p, c, x); return; }
     if (c === 'pick') { AB.Skills.pick(G, p, x | 0); return; }
     if (c === 'apick') { pickAbility(G, p, x | 0); return; }
@@ -3015,7 +3035,7 @@
         if (H.on()) { o.dashEnd = p.dashEnd; o.moveEnd = p.moveEnd; o.comboEnd = p.comboEnd; o.spellEnd = p.spellEnd; o.mana = Math.round(p.mana || 0); }
         // редко меняющееся (инвентарь, умения, снаряжение, предложения) - только при изменении и раз в NET_PX_REFRESH с
         const px = {
-          n: p.name, pr: p.prof, gifts: p.gifts, tal: p.tal, dirs: p.dirs, fus: p.fus, bp: p.bp, rsp: p.rsp, inv: p.inv, ab: p.ab.map(a => [a.id, a.lv, (a.mods || []).join(','), a.pwBonus || 0]), xl: p.xl, aq: p.aq, ao: p.ao, ms: p.mast || {},
+          n: p.name, pr: p.prof, gifts: p.gifts, tal: p.tal, dirs: p.dirs, fus: p.fus, bp: p.bp, rsp: p.rsp, au: p.auto, inv: p.inv, ab: p.ab.map(a => [a.id, a.lv, (a.mods || []).join(','), a.pwBonus || 0]), xl: p.xl, aq: p.aq, ao: p.ao, ms: p.mast || {},
           mo: p.mo || [], ax: p.axe || 1, pk: p.pick || 0, bu: p.bagUp || 0, mg: p.mgBought || {}, lv: p.level, q: p.queue, of: p.offers, sks: p.skills.map(q => q.id + ':' + q.tier + ':' + (q.sup || 0)), st: stCompact(p.st), rr: p.rr, swl: p.swl, eq: p.eq || {}, wd: p.wd || [],
         };
         const js = JSON.stringify(px);
@@ -3076,6 +3096,7 @@
     G.bolts = (s.bo || []).map(a => ({ x: a[0], y: a[1], r: a[2], t: a[3], dur: 1 }));
     const ti = Sim.timeInfo(G.clock); G.day = ti.day; G.isNight = ti.isNight; G.nightF = ti.nightF;
     if (s.o && !G.over) G.over = s.o;
+    else if (!s.o && G.over === 'win' && H.on()) G.over = null; // хозяин продолжил после победы
     s.p.forEach(sp => {
       let p = G.players.find(q => q.id === sp.id);
       if (!p) { p = { id: sp.id, x: sp.x, y: sp.y, tp: sp.tp, droneCd: [] }; G.players.push(p); }
@@ -3088,7 +3109,7 @@
       p.xp = sp.xp; p.arr = sp.arr || 0; p.sh = sp.sh; p.slowT = sp.sl ? 1 : 0; p.slowPct = sp.sl || 0;
       const x = sp.px; // редко меняющееся приходит, только когда изменилось
       if (x) {
-        p.name = x.n; p.prof = x.pr; p.gifts = x.gifts; p.tal = x.tal; p.dirs = x.dirs; p.fus = x.fus; p.bp = x.bp; p.rsp = x.rsp; p._pp = null; p.inv = x.inv; p.ab = x.ab.map(a => ({ id: a[0], lv: a[1], mods: a[2] ? a[2].split(',') : [], pwBonus: a[3] || 0 })); p.xl = x.xl; p.aq = x.aq; p.ao = x.ao; p.mast = x.ms || {};
+        p.name = x.n; p.prof = x.pr; p.gifts = x.gifts; p.tal = x.tal; p.dirs = x.dirs; p.fus = x.fus; p.bp = x.bp; p.rsp = x.rsp; p.auto = x.au; p._pp = null; p.inv = x.inv; p.ab = x.ab.map(a => ({ id: a[0], lv: a[1], mods: a[2] ? a[2].split(',') : [], pwBonus: a[3] || 0 })); p.xl = x.xl; p.aq = x.aq; p.ao = x.ao; p.mast = x.ms || {};
         p.eq = x.eq || {}; p.wd = x.wd || []; p.mo = x.mo; p.axe = x.ax; p.pick = x.pk || 0; p.bagUp = x.bu; p.mgBought = x.mg; p.level = x.lv; p.queue = x.q; p.offers = x.of; p.rr = x.rr; p.swl = x.swl;
         p.skills = x.sks.map(q => { const a = q.split(':'); return { id: a[0], tier: +a[1], sup: +a[2] }; });
         const st = {}; AB.Skills.statKeys().forEach(k => st[k] = x.st[k] || 0); p.st = st;
