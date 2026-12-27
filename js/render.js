@@ -650,12 +650,18 @@
   function drawMonster(ctx, m, t) {
     if (m.boss && !m._inner) { drawBoss(ctx, m, t); return; }
     if (AB.Hardcore.on() && !m._inner && m.stunT > 0) {
-      ctx.save(); ctx.strokeStyle = '#86e6ff'; ctx.lineWidth = 2;
-      for (let i = -1; i <= 1; i++) {
-        const px = m.x + i * m.r * 0.8;
-        ctx.beginPath(); ctx.moveTo(px - 4, m.y + 5); ctx.lineTo(px + i * 4, m.y - 7 - Math.abs(i) * 4); ctx.lineTo(px + 4, m.y + 5);
-        ctx.fillStyle = '#408acf96'; ctx.fill(); ctx.stroke();
+      ctx.save(); // звёзды над головой; у замороженного вместо них лёд
+      if (!(m.iceEnd > AB.App.G.clock)) for (let i = 0; i < 3; i++) {
+        const a = t * 5 + i * TAU / 3, sx = m.x + Math.cos(a) * m.r * 0.9, sy = m.y - m.r * 2.1 + Math.sin(a) * m.r * 0.3;
+        ctx.lineCap = 'round';
+        for (const [w, c] of [[4, '#5a3a08'], [2, '#ffe27a']]) { ctx.lineWidth = w; ctx.strokeStyle = c; ctx.beginPath(); ctx.moveTo(sx - 4, sy); ctx.lineTo(sx + 4, sy); ctx.moveTo(sx, sy - 4); ctx.lineTo(sx, sy + 4); ctx.stroke(); }
       }
+      ctx.restore();
+    }
+    if (AB.Hardcore.on() && !m._inner && m.el && !m.dying) { // аура знамения под врагом
+      const c = C().HARDCORE.build.paths[m.el].color, r = m.r + 8 + Math.sin(t * 4 + m.id) * 1.5;
+      ctx.save(); ctx.globalAlpha = 0.28; S().ell(ctx, m.x, m.y + 5, r + 4, (r + 4) * 0.5, c);
+      ctx.globalAlpha = 0.95; ctx.strokeStyle = c; ctx.lineWidth = 2; ctx.beginPath(); ctx.ellipse(m.x, m.y + 5, r, r * 0.5, 0, 0, TAU); ctx.stroke();
       ctx.restore();
     }
     if (AB.Hardcore.on() && !m._inner && (m.wu > 0 || m.rec > 0)) {
@@ -886,6 +892,7 @@
     }
     // статусы
     if (m.burn) { if (Math.random() < 0.3) AB.FX.add({ t: 'spark', x: x + (Math.random() - 0.5) * m.r, y: y - m.r, z: 5, vx: 0, vy: 0, vz: 30, g: -30, life: 0.5, size: 1.6, c: Math.random() < 0.5 ? '#ff9a2a' : '#ffd24a' }); }
+    if (AB.Hardcore.on() && m.iceEnd > AB.App.G.clock) AB.ForestArt.iceBlock(ctx, x, y, m.r, m.id);
     if (m.slowT > 0) { ctx.strokeStyle = 'rgba(150,220,255,0.7)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.ellipse(x, y + 4, m.r + 3, (m.r + 3) * 0.45, 0, 0, TAU); ctx.stroke(); }
     if (m.mark > 0) { ctx.save(); ctx.translate(x, y - m.r * 2.4 - 24); ctx.rotate(t * 2); ctx.strokeStyle = '#ff5a4a'; ctx.lineWidth = 1.8; ctx.beginPath(); ctx.arc(0, 0, 5, 0, TAU); ctx.moveTo(-8, 0); ctx.lineTo(8, 0); ctx.moveTo(0, -8); ctx.lineTo(0, 8); ctx.stroke(); ctx.restore(); }
     if (m._inner) return;
@@ -1451,6 +1458,7 @@
     ctx.fillStyle = `rgba(${col},${0.25 + prog * 0.3})`;
     shapePath(ctx, t, Math.max(0.02, prog)); ctx.fill();
     if (AB.Hardcore.on() && t.lk === 'grenade' && t.r > 4) AB.ForestArt.fuse(ctx, t, prog);
+    if (AB.Hardcore.on() && t.lk === 'meteor') AB.ForestArt.meteor(ctx, t, prog);
     ctx.restore();
   }
 
@@ -2237,6 +2245,8 @@
         ctx.restore();
       }
       ctx.restore();
+    } else if (p.t === 'elem') {
+      AB.ForestArt.elem(ctx, p, k);
     } else if (p.t === 'quake') {
       ctx.save(); ctx.translate(p.x, p.y);
       const r = p.r * (1 - k ** 3);
@@ -2251,7 +2261,7 @@
         AB.ForestArt.shard(ctx, r - z, -3, i);
       }
       ctx.restore();
-    } else if (p.t === 'strike' && AB.Hardcore.on() && p.lk === 'grenade' && p.r > 4) {
+    } else if (p.t === 'strike' && AB.Hardcore.on() && (p.lk === 'grenade' || p.lk === 'meteor' || p.lk === 'ember') && p.r > 4) {
       AB.ForestArt.blast(ctx, p, k);
     } else if (p.t === 'strike') {
       ctx.globalAlpha = k * 0.8; ctx.fillStyle = p.fr ? '#ffd24a' : '#ff5a3a'; shapePath(ctx, p, 1); ctx.fill();
@@ -3034,10 +3044,27 @@
     const h = C().HARDCORE, move = h.moves[p.prof], rank = AB.Hardcore.rank(p);
     const w = size || (mobile ? 86 : 131), height = size || (mobile ? 46 : 38);
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-    for (let i = 0; i < 2; i++) {
+    const PA = AB.Paths, mana = p.mana || 0, spell = p.tal ? PA.spell(p) : null, bm = h.build.mana;
+    for (let i = 0; i < 3; i++) {
+      if (i === 2) { // заклинание R своей стихии
+        const d = spell && h.build.paths[spell], c = d ? d.color : '#5d6f86', cd = Math.max(0, (p.spellEnd || 0) - G.clock), ok = spell && !cd && mana >= bm.spellCost;
+        panel(ctx, x, y, w, height, 9);
+        if (ok) { ctx.save(); ctx.globalAlpha = 0.2 + Math.sin(R.time * 4) * 0.08; ctx.fillStyle = c; ctx.fill(); ctx.restore(); }
+        ctx.strokeStyle = ok ? c : '#51708c'; ctx.lineWidth = 1.4; ctx.stroke();
+        const nm = spell ? h.build.spells[spell].name : 'Заклинание';
+        if (size) {
+          ctx.globalAlpha = ok ? 1 : 0.45; AB.ForestArt.icon(ctx, 'sp_' + (spell || 'none'), x + w / 2, y + 28, 42); ctx.globalAlpha = 1;
+          ctx.fillStyle = '#070e1e'; roundRect(ctx, x + 3, y + 3, 17, 15, 4); ctx.fill();
+          ctx.fillStyle = ok ? c : '#becbda'; ctx.font = 'bold 11px system-ui'; ctx.fillText('R', x + 12, y + 11); ctx.fillText(nm, x + w / 2, y + 53, w - 6);
+        } else { ctx.fillStyle = ok ? c : '#becbda'; ctx.font = 'bold 13px system-ui'; ctx.fillText((mobile ? '' : 'R   ') + nm, x + w / 2, y + height / 2 - 2, w - 10); }
+        ctx.fillStyle = c; ctx.fillRect(x + 9, y + height - 6, (w - 18) * (spell ? Math.min(1, mana / bm.spellCost) : 0), 2);
+        click(x, y, w, height, 'spell', 0);
+        break;
+      }
+      const low = i && mana < bm.qCost;
       const left = Math.max(0, ((i ? p.moveEnd : p.dashEnd) || 0) - G.clock);
-      const color = i ? '#ffcd73' : '#7eeadd', key = mobile ? '' : i ? 'Q   ' : 'Shift   ';
-      const combo = i && !left && p.comboEnd > G.clock;
+      const color = low ? '#8fa3bd' : i ? '#ffcd73' : '#7eeadd', key = mobile ? '' : i ? 'Q   ' : 'Shift   ';
+      const combo = i && !left && !low && p.comboEnd > G.clock;
       const name = combo ? '×1.5!' : i ? move.name + ' ' + ['I', 'II', 'III'][rank] : 'Рывок';
       panel(ctx, x, y, w, height, 9);
       if (combo) { ctx.fillStyle = '#9b4416'; ctx.fill(); }
@@ -3050,12 +3077,23 @@
         ctx.fillText(key.trim(), x+(i ? 12 : 19), y+11);
         ctx.fillText(left ? left.toFixed(1) + ' с' : name, x+w/2, y+53, w-6);
       } else ctx.fillText(key + (left ? left.toFixed(1) + ' с' : name), x + w / 2, y + height / 2 - 2);
-      ctx.fillStyle = color; ctx.fillRect(x + 9, y + height - 6, (w - 18) * Math.max(0, 1 - left / (i ? move.cd : h.dashCd)), 2);
+      ctx.fillStyle = color; ctx.fillRect(x + 9, y + height - 6, (w - 18) * (i ? Math.min(1, mana / bm.qCost) : Math.max(0, 1 - left / h.dashCd)), 2);
       click(x, y, w, height, i ? 'moveSkill' : 'dash', 0);
-      if (!i && !mobile) (p.gifts || []).forEach((id, j) => ctx.drawImage(S().giftIcon(id, h.paths[id].color), x + 7 + j * 23, size ? y - 25 : y + height + 3, 22, 22));
+      if (!i && !mobile) (p.gifts || []).forEach((id, j) => ctx.drawImage(S().giftIcon(id, h.paths[id].color), x + 7 + j * 23, size ? y - 41 : y + height + 20, 22, 22));
       if (mobile) y -= height + 8; else x += w + 8;
     }
     ctx.restore();
+  }
+
+  // Подпись кнопки отложенного выбора
+  const pickLabel = (p) => p.ao[0].dir ? 'Выбери путь' : `+${p.aq} ${p.ao[0].gift ? 'дар рывка' : p.ao.some(o => o.mast) ? 'мастерство' : AB.Hardcore.on() ? 'усиление' : 'боевой навык'}`;
+  // Шкала маны с делениями: сколько приёмов Q можно сделать прямо сейчас
+  function manaBar(ctx, p, x, y, w, h) {
+    if (!p.tal) return;
+    const max = AB.Paths.manaMax(p), q = C().HARDCORE.build.mana.qCost;
+    bar(ctx, x, y, w, h, (p.mana || 0) / max, '#7cc4ff', '#2c5fd8', `${Math.floor(p.mana || 0)} / ${Math.round(max)}`);
+    ctx.fillStyle = '#04102488';
+    for (let v = q; v < max; v += q) ctx.fillRect(x + w * v / max - 0.75, y + 1, 1.5, h - 2);
   }
 
   // Считаем примерное время боя только для ближайшего видимого противника.
@@ -3086,18 +3124,20 @@
   }
 
   function campMenu(ctx, me, ui, click) {
-    const items = [['bag', 'Рюкзак'], ['build', 'Стройка'], ['map', 'Карта'], ['pause', 'Настройки']];
-    panel(ctx, 14, 196, 96, 330, 13);
+    const items = [['bag', 'Рюкзак'], ['paths', 'Развитие'], ['build', 'Стройка'], ['map', 'Карта'], ['pause', 'Настройки']];
+    const stepY = 66;
+    panel(ctx, 14, 196, 96, 340, 13);
     ctx.save(); ctx.textAlign = 'center'; ctx.font = 'bold 13px system-ui';
     items.forEach(([id, name], i) => {
-      const y = 201 + i * 80;
+      const y = 201 + i * stepY;
       const active = ui.mobPanel === id || (id === 'build' && ui.buildMode);
       if (active) {
-        ctx.fillStyle = '#294869'; roundRect(ctx, 19, y, 86, 77, 9); ctx.fill();
+        ctx.fillStyle = '#294869'; roundRect(ctx, 19, y, 86, stepY - 2, 9); ctx.fill();
       }
-      AB.ForestArt.icon(ctx, id, 62, y + 29, 49);
-      ctx.fillStyle = active ? '#ffda84' : '#f3f6ff'; ctx.fillText(name, 62, y + 62);
-      click(14, y, 96, 80, id === 'pause' ? 'm:pause' : 'm:panel', id);
+      AB.ForestArt.icon(ctx, id, 62, y + 24, 42);
+      ctx.fillStyle = active ? '#ffda84' : '#f3f6ff'; ctx.fillText(name, 62, y + 53);
+      click(14, y, 96, stepY, id === 'pause' ? 'm:pause' : id === 'paths' ? 'm:paths' : 'm:panel', id);
+      if (id === 'paths' && me.bp > 0) { ctx.fillStyle = '#8ef5e1'; roundRect(ctx, 78, y + 4, 26, 17, 7); ctx.fill(); ctx.fillStyle = '#0b1424'; ctx.fillText('+' + me.bp, 91, y + 13); }
       if (id === 'bag') {
         const used = AB.Sim.bagUsed(me), cap = AB.Sim.bagCap(me);
         ctx.fillStyle = used >= cap ? '#bc4738' : '#1c3450';
@@ -3192,7 +3232,7 @@
       const K = R.hudK || 1;
       const click = (x, y, w, h, c, v) => R.clicks.push({ x: x * K, y: y * K, w: w * K, h: h * K, c, v });
       if (wide) campMenu(ctx, me, ui, click);
-      else if (AB.Hardcore.on() && me.prof) combatButtons(ctx, G, me, click, 14, G.players.length > 1 ? 266 : 208, false);
+      else if (AB.Hardcore.on() && me.prof) { const by = G.players.length > 1 ? 266 : 208; combatButtons(ctx, G, me, click, 14, by, false); manaBar(ctx, me, 14, by + 43, 409, 12); }
       const items = AB.ITEM_KEYS.filter(k => !AB.Sim.bagItem(k) && k !== 'coin' && (me.inv[k] || 0) > 0);
       const w = items.length * 64 + 175 + 150 + 16 + 64;
       panel(ctx, SW - w - 14, 14, w, 46);
@@ -3356,14 +3396,15 @@
       const abList = (me.ab || []).slice();
       const startAb = abList.find(a => { const d = AB.Sim.abDef(a.id); return d && d.start; });
       const learnedAb = abList.filter(a => a !== startAb);
-      const nslot = tools + 1 + cfg.ABILITY_MAX + (wide ? 2 : 0);
+      const nslot = tools + 1 + cfg.ABILITY_MAX + (wide ? 3 : 0);
       const tw = nslot * (sz + gap) - gap + 10;
       const hx = SW / 2 - tw / 2, hy = SH - sz - 18;
       R.slots = [];
       let sx0 = hx;
       if (wide) {
         combatButtons(ctx, G, me, click, hx, hy, false, sz);
-        sx0 += 2 * (sz + gap);
+        sx0 += 3 * (sz + gap);
+        manaBar(ctx, me, hx, hy - 16, 3 * (sz + gap) - gap, 11);
       }
       const slot = (sel, tool) => { const x = sx0; sx0 += sz + gap + (tool === 'last' ? 10 : 0); ctx.fillStyle = tool ? 'rgba(30,24,16,0.85)' : sel ? 'rgba(20,40,60,0.9)' : 'rgba(10,18,15,0.8)'; roundRect(ctx, x, hy, sz, sz, 8); ctx.fill(); ctx.strokeStyle = tool ? 'rgba(224,192,138,0.45)' : sel ? '#6ac8ff' : 'rgba(160,190,150,0.25)'; ctx.lineWidth = sel ? 2 : 1; ctx.stroke(); return x; };
       {
@@ -3415,11 +3456,11 @@
           const lbl = `Опыт · ур. ${me.xl || 1}  ${Math.floor(me.xp || 0)}/${need}`;
           ctx.strokeText(lbl, hx + 4, hy - 23); ctx.fillText(lbl, hx + 4, hy - 23);
         }
-        if (me.aq > 0 && me.ao) {
+        if (me.ao && me.ao.length) {
           const bl = 0.6 + Math.sin(performance.now() / 140) * 0.4;
           const bx = wide ? hx + tw - 150 : hx + tw + 10, by = wide ? hy - 56 : hy + 4;
           ctx.globalAlpha = bl; ctx.fillStyle = '#6ac8ff'; roundRect(ctx, bx, by, 150, 50, 10); ctx.fill(); ctx.globalAlpha = 1;
-          ctx.fillStyle = '#081420'; ctx.textAlign = 'center'; ctx.font = 'bold 13px "Nunito", system-ui'; ctx.fillText(`+${me.aq} ${me.ao && me.ao[0].gift ? "дар рывка" : me.ao && me.ao.some(o => o.mast) ? "мастерство" : "боевой навык"}`, bx + 75, by + 18);
+          ctx.fillStyle = '#081420'; ctx.textAlign = 'center'; ctx.font = 'bold 13px "Nunito", system-ui'; ctx.fillText(pickLabel(me), bx + 75, by + 18);
           ctx.font = '600 11px "Nunito", system-ui'; ctx.fillText('K или клик — выбрать', bx + 75, by + 35);
           click(bx, by, 150, 50, 'abopen', 0);
         }
@@ -3538,6 +3579,7 @@
     else if (kind === 'bag') { roundRect(ctx, cx - 7, cy - 3, 14, 11, 3); ctx.fill(); ctx.beginPath(); ctx.arc(cx, cy - 3, 4, Math.PI, 0); ctx.stroke(); }
     else if (kind === 'map') { ctx.beginPath(); ctx.arc(cx, cy, 8, 0, TAU); ctx.stroke(); ctx.beginPath(); ctx.moveTo(cx, cy - 6); ctx.lineTo(cx + 3.5, cy + 4); ctx.lineTo(cx - 3.5, cy + 4); ctx.closePath(); ctx.fill(); }
     else if (kind === 'gear') { ctx.beginPath(); ctx.moveTo(cx - 8, cy - 4); ctx.lineTo(cx - 4, cy - 8); ctx.lineTo(cx - 1.5, cy - 6); ctx.lineTo(cx + 1.5, cy - 6); ctx.lineTo(cx + 4, cy - 8); ctx.lineTo(cx + 8, cy - 4); ctx.lineTo(cx + 5, cy - 1); ctx.lineTo(cx + 5, cy + 8); ctx.lineTo(cx - 5, cy + 8); ctx.lineTo(cx - 5, cy - 1); ctx.closePath(); ctx.fill(); }
+    else if (kind === 'paths') { ctx.beginPath(); ctx.moveTo(cx, cy + 9); ctx.lineTo(cx, cy - 4); ctx.moveTo(cx - 7, cy - 3); ctx.lineTo(cx, cy + 3); ctx.lineTo(cx + 7, cy - 3); ctx.stroke(); for (const [dx, dy] of [[-7, -5], [0, -7], [7, -5]]) { ctx.beginPath(); ctx.arc(cx + dx, cy + dy, 2.8, 0, TAU); ctx.fill(); } }
     else if (kind === 'goals') { ctx.beginPath(); ctx.moveTo(cx - 7, cy); ctx.lineTo(cx - 2, cy + 5); ctx.lineTo(cx + 7, cy - 6); ctx.stroke(); }
     if (badge) {
       ctx.font = 'bold 10px "Nunito", system-ui'; const bw = Math.max(15, ctx.measureText(badge).width + 8);
@@ -3578,8 +3620,9 @@
       if (starving) { ctx.save(); ctx.globalAlpha = 0.4 + 0.4 * Math.sin(performance.now() / 110); ctx.fillStyle = '#ff3a2a'; roundRect(ctx, 12, 49, 188, 20, 8); ctx.fill(); ctx.restore(); }
       bar(ctx, 16, 52, 180, 14, me.food / cfg.PLAYER_MAX_FOOD, starving ? '#ff6a4a' : '#ffae4a', starving ? '#b82a1a' : '#c8641a', starving ? 'ГОЛОД — съешьте что-нибудь' : `сытость ${Math.ceil(me.food)}`);
     }
-    // напарник — одной строкой под состоянием
     let leftY = 78;
+    if (me && AB.Hardcore.on() && me.tal) { panel(ctx, 8, 75, 196, 20, 8); manaBar(ctx, me, 16, 79, 180, 12); leftY = 100; }
+    // напарник — одной строкой под состоянием
     if (me && G.players.length > 1) {
       const o = G.players.find(p => p !== me);
       if (o) {
@@ -3591,13 +3634,13 @@
       }
     }
     // --- иконки справа сверху
-    const is = SW < 440 ? 32 : 38, ig = SW < 440 ? 4 : 6; // на узком экране иконки поменьше, чтобы не наезжать на состояние
+    const slim = AB.Hardcore.on() ? 1 : 0, is = SW < 440 ? 32 - slim * 3 : 38, ig = SW < 440 ? 4 - slim : 6; // на узком экране иконки поменьше, чтобы не наезжать на состояние
     const bagCap = me ? AB.Sim.bagCap(me) : 0, bagUsed = me ? AB.Sim.bagUsed(me) : 0;
-    const icons = [['pause', null], ['build', null], ['bag', me && bagUsed >= bagCap ? '!' : null], ['gear', me && me.wd && me.wd.length ? String(me.wd.length) : null], ['map', null]];
+    const icons = [['pause', null], ...(AB.Hardcore.on() ? [['paths', me && me.bp > 0 ? '+' + me.bp : null]] : []), ['build', null], ['bag', me && bagUsed >= bagCap ? '!' : null], ['gear', me && me.wd && me.wd.length ? String(me.wd.length) : null], ['map', null]];
     let ix = SW - 8 - icons.length * (is + ig) + ig;
     icons.forEach(([kind, badge]) => {
       mIcon(ctx, kind, ix, 8, is, kind !== 'pause' && panelOpen === kind, badge);
-      click(ix - 3, 5, is + 6, is + 6, kind === 'pause' ? 'm:pause' : kind === 'gear' ? 'm:gear' : 'm:panel', kind);
+      click(ix - 3, 5, is + 6, is + 6, kind === 'pause' ? 'm:pause' : kind === 'paths' ? 'm:paths' : kind === 'gear' ? 'm:gear' : 'm:panel', kind);
       ix += is + ig;
     });
     // казна и доски — всегда видны одной строкой под иконками
@@ -3732,7 +3775,7 @@
       // «+ умение» / «+ навык» — над шкалой опыта
       const pill = (x, y, w, txt, col, c) => { const bl = 0.65 + Math.sin(performance.now() / 140) * 0.35; ctx.globalAlpha = bl; ctx.fillStyle = col; roundRect(ctx, x, y, w, 28, 14); ctx.fill(); ctx.globalAlpha = 1; ctx.fillStyle = '#10160f'; ctx.textAlign = 'center'; ctx.font = 'bold 12px "Nunito", system-ui'; ctx.fillText(txt, x + w / 2, y + 14.5); click(x - 4, y - 4, w + 8, 36, c, 0); };
       if (ui.lvPlus > 0) pill(hx, hy - 58, 120, `+${ui.lvPlus} умение`, '#ffd24a', 'lvopen');
-      if (me.aq > 0 && me.ao) pill(hx + tw - 130, hy - 58, 130, `+${me.aq} ${me.ao[0].gift ? "дар рывка" : me.ao.some(o => o.mast) ? "мастерство" : "боевой навык"}`, '#6ac8ff', 'abopen');
+      if (me.ao && me.ao.length) pill(hx + tw - 130, hy - 58, 130, pickLabel(me), '#6ac8ff', 'abopen');
       // кнопка «Съесть» справа снизу
       {
         const r = 30, ex = SW - r - 14, ey = hy - r - 30;
@@ -3750,7 +3793,7 @@
         ctx.font = 'bold 11px "Nunito", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.6)';
         const rl = on ? 'бег · вкл' : 'бег'; ctx.strokeText(rl, ex, ry + r + 9); ctx.fillText(rl, ex, ry + r + 9);
         click(ex - r, ry - r, r * 2, r * 2, 'm:run', 0);
-        if (AB.Hardcore.on() && me.prof && !panelOpen) combatButtons(ctx, G, me, click, ex - 132, ey - 24, true);
+        if (AB.Hardcore.on() && me.prof && !panelOpen) combatButtons(ctx, G, me, click, ex - 132, ey - ((me.ao && me.ao.length) || ui.lvPlus > 0 ? 56 : 24), true);
       }
     }
     // режим стройки: плашка с отменой
@@ -3763,7 +3806,7 @@
     }
     // --- сообщения
     const boss = G.monsters.find(m => m.boss), bossDef = boss && cfg.BOSSES[boss.type];
-    let toastY = ui.buildMode ? 128 : 96;
+    let toastY = ui.buildMode ? 128 : AB.Hardcore.on() ? 122 : 96;
     if (boss && bossDef) {
       const bw = Math.min(300, SW - 40), bx = SW / 2 - bw / 2, by = toastY - 12;
       ctx.font = 'bold 12px "Nunito", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffb0a0'; ctx.fillText(`☠ ${bossDef.name} · ур. ${boss.lv || G.day}`, SW / 2, by);

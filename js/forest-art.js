@@ -419,6 +419,58 @@
     }
     g.restore();
   };
+  /* --- стихии: ледяной кристалл, вихрь, метеор --- */
+  function crystal(g,x,y,h,i) {
+    const c = stamp('crystal' + i%3,24,40,b => {
+      b.translate(0,16); b.rotate((i%3 - 1) * .22);
+      path(b,'M-6 0L-7 -16L0 -32L6 -18L5 0Z','#6cc4ee',1.6,'#1d4f7d');
+      path(b,'M-6 0L-7 -16L0 -32L-1 0Z','#c9f3ff'); path(b,'M-4 -4L-4 -15L-1 -23',null,1.2,'#ffffff');
+    });
+    g.drawImage(c,x - h*.3,y - h*.9,h*.6,h);
+  }
+  Art.iceBlock = function (g,x,y,r,id) {
+    g.save(); g.globalAlpha = .45; ell(g,x,y + 3,r*1.25,r*.62,'#8fe2ff'); g.globalAlpha = .92;
+    for (let i = 0; i < 5; i++) { const a = i*1.257 + id; crystal(g,x + Math.cos(a)*r*1.05,y + 5 + Math.sin(a)*r*.5,r*(1.25 + i%2*.45),i + (id|0)); }
+    g.restore();
+  };
+  Art.elem = function (g,p,k) {
+    g.save(); g.translate(p.x,p.y); g.globalAlpha = Math.min(1,k*2.4);
+    const r = p.r * (1 - k**3);
+    if (p.e === 'whirl') {
+      g.scale(1,.68);
+      for (let i = 0; i < 3; i++) {
+        g.save(); g.rotate(i*2.094 + (1-k)*8);
+        const gr = g.createLinearGradient(-p.r,0,p.r*.4,0); gr.addColorStop(0,'#ffffff00'); gr.addColorStop(1,'#f4fbffdd');
+        g.fillStyle = gr; g.beginPath(); g.arc(0,0,p.r,-2.1,0); g.arc(p.r*.08,-p.r*.04,p.r*.74,0,-2.1,true); g.fill();
+        g.restore();
+      }
+      g.strokeStyle = '#ffffffaa'; g.lineWidth = 3*k; g.beginPath(); g.arc(0,0,p.r*(1.05 - k*.2),0,Math.PI*2); g.stroke();
+    } else if (p.e === 'ice') {
+      g.globalAlpha *= .24; ell(g,0,0,r,r*.62,'#a9ecff'); g.globalAlpha = Math.min(1,k*2.4);
+      const n = p.r > 120 ? 22 : 11;
+      for (let i = 0; i < n; i++) { const a = i/n*Math.PI*2, d = r*(.82 + i%3*.09); crystal(g,Math.cos(a)*d,Math.sin(a)*d*.62 + 4,(p.r > 120 ? 34 : 24)*Math.min(1,k*3)*(1 + i%2*.3),i); }
+      g.strokeStyle = '#eafcff'; g.lineWidth = 3*k + 1; g.beginPath(); g.ellipse(0,0,r,r*.62,0,0,Math.PI*2); g.stroke();
+    } else if (p.e === 'heavy') {
+      g.translate(0,-10); g.fillStyle = '#fff6d0';
+      for (let i = 0; i < 8; i++) { g.rotate(Math.PI/4); const l = p.r*(i%2 ? .55 : 1)*(1.25 - k*.5); g.beginPath(); g.moveTo(0,-4*k); g.lineTo(l,0); g.lineTo(0,4*k); g.fill(); }
+    } else { // удар о преграду: трещины и каменная крошка
+      g.scale(1,.62); g.lineJoin = 'round';
+      for (let i = 0; i < 7; i++) {
+        g.rotate(.9); g.beginPath(); g.moveTo(3,0); g.lineTo(r*.5,5); g.lineTo(r*.7,-4); g.lineTo(r,1);
+        g.strokeStyle = '#2b2030'; g.lineWidth = 4*k + 1; g.stroke(); g.strokeStyle = '#ffe2ad'; g.lineWidth = 1.2; g.stroke();
+      }
+    }
+    g.restore();
+  };
+  // Падающий метеор: летит наискосок и касается земли в момент удара
+  Art.meteor = function (g,t,prog) {
+    const q = 1 - prog, x = t.x + q*150, y = t.y - q*330;
+    g.save(); g.translate(x,y);
+    const gr = g.createLinearGradient(0,0,46,-101); gr.addColorStop(0,'#ffe27acc'); gr.addColorStop(.4,'#ff7b3288'); gr.addColorStop(1,'#ff3b1000');
+    g.fillStyle = gr; g.beginPath(); g.moveTo(-10,-3); g.lineTo(46,-101); g.lineTo(11,5); g.fill();
+    Art.glow(g,0,0,34); gem(g,0,0,10,'#7c3423'); gem(g,-2,2,5,'#ffcf5a');
+    g.restore();
+  };
   Art.arrow = function (g,x) {
     const c = stamp('arrow',110,16,b => {
       const grad = b.createLinearGradient(-55,0,39,0);
@@ -476,6 +528,22 @@
           g.translate(9,0);
           path(g,'M-26 -13L-18 -13L-9 0L-18 13H-26L-17 0Z',['#1a716f','#40c9bc','#baffff'][i],1.4);
         }
+      } else if (id === 'paths') { // дерево развития: четыре стихии на ветвях
+        path(g,'M0 20V2M0 8L-12 -4M0 8L12 -4M0 2V-12',null,6); path(g,'M0 20V2M0 8L-12 -4M0 8L12 -4M0 2V-12',null,3,'#c58148');
+        gem(g,-13,-6,7,'#ff8a3c'); gem(g,13,-6,7,'#7fd8ff'); gem(g,0,-15,7,'#c3a4ff'); gem(g,0,5,5,'#dbe4ee');
+      } else if (id === 'sp_steel') {
+        for (let i=0;i<3;i++) { g.rotate(2.094); path(g,'M0 -5Q14 -20 20 -4Q10 -8 4 2Z','#dbe4ee',1.8); path(g,'M4 -5Q13 -14 17 -7','#ffffff'); }
+      } else if (id === 'sp_fire') {
+        path(g,'M0 19Q-17 16 -13 0Q-9 4 -8 -2Q-9 -14 3 -21Q1 -11 8 -6Q10 -8 9 -12Q18 0 13 10Q9 18 0 19Z','#ff7b32',2);
+        path(g,'M0 17Q-9 13 -5 4Q-3 6 -2 2Q0 -5 3 -7Q3 0 7 4Q9 14 0 17Z','#ffe27a');
+      } else if (id === 'sp_frost') {
+        for (let i=0;i<6;i++) { g.rotate(Math.PI/3); path(g,'M0 0V-19M0 -11L-6 -16M0 -11L6 -16',null,5); }
+        for (let i=0;i<6;i++) { g.rotate(Math.PI/3); path(g,'M0 0V-19M0 -11L-6 -16M0 -11L6 -16',null,2.4,'#a9ecff'); }
+      } else if (id === 'sp_storm') {
+        ell(g,-6,-9,11,8,'#5a4b86'); ell(g,7,-9,11,8,'#5a4b86'); ell(g,0,-13,11,8,'#8a78c4');
+        path(g,'M2 -5L-8 9H-1L-5 20L10 3H3L8 -5Z','#ffe27a',1.8);
+      } else if (id === 'sp_none') {
+        path(g,'M-8 -2V-9Q-8 -17 0 -17Q8 -17 8 -9V-2',null,4,'#8fa3bd'); path(g,'M-12 -2H12V15H-12Z','#5d6f86',2);
       } else if (id === 'hunter') {
         for (let i=-1;i<=1;i++) {
           g.save(); g.rotate(i*.55); path(g,'M0 13V-13',null,3,'#c77d37');

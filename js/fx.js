@@ -22,6 +22,7 @@
     }
   }
   FX.burst = burst;
+  const el = (t, ev, life, o) => FX.add(Object.assign({ t, x: ev.x, y: ev.y, z: 0, vx: 0, vy: 0, vz: 0, g: 0, life }, o)); // неподвижный эффект на месте события
   FX.text = function (x, y, s, c, big) { FX.add({ t: 'txt', x, y, z: 20, vx: rnd(-10, 10), vy: 0, vz: 60, g: 90, life: 0.9, s, c, big }); };
   FX.toast = function (s, c) {
     FX.toasts.push({ s, c: c || '#ffe7a8', t: 4 });
@@ -84,7 +85,7 @@
       case 'block': FX.text(ev.x, ev.y - 30, 'Щит', '#e0d0a0'); break;
       case 'trap': burst(ev.x, ev.y, 8, ['#c9d3da', '#8a9096'], 90); Sound.play('chop', near); break;
       case 'dive': burst(ev.tx, ev.ty, 5, ['#8a6a44', '#d8c8a8'], 90); Sound.play('swing', near * 0.6); break;
-      case 'xplvl': if (ev.pid === FX.myId) { FX.toast(ev.m ? 'Новый уровень опыта! Выберите бонус мастерства' : 'Новый уровень опыта! Выберите боевой навык', ev.m ? '#ffd24a' : '#6ac8ff'); Sound.play('chest', 1); }
+      case 'xplvl': if (ev.pid === FX.myId) { FX.toast(ev.m ? 'Новый уровень опыта! Выберите бонус мастерства' : AB.Hardcore.on() ? 'Новый уровень! Выбери усиление' : 'Новый уровень опыта! Выберите боевой навык', ev.m ? '#ffd24a' : '#6ac8ff'); Sound.play('chest', 1); }
         burst(ev.x, ev.y - 20, 24, ['#6ac8ff', '#ffffff', '#3aa8ff'], 150, { type: 'spark', g: -60, life: 1.2 }); break;
       case 'hit': {
         const minor = ev.s === 'burn' || ev.s === 'aura' || ev.s === 'fence' || ev.s === 'fire';
@@ -120,6 +121,20 @@
         Sound.play('boom', near); break;
       case 'bolt': FX.add({ t: 'bolt', x: ev.pts[0][0], y: ev.pts[0][1], z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: 0.25, pts: ev.pts, c: ev.c || 0 }); Sound.play('zap', 0.8); break;
       case 'zap': burst(ev.x, ev.y, 3, ['#bfe8ff', '#5aa8ff'], 100, { type: 'spark', g: 0, life: 0.3 }); break;
+      /* --- стихии и слияния Хардкора --- */
+      case 'cast': el('ring', ev, 0.45, { size: 46, c: ev.c }); burst(ev.x, ev.y - 8, 14, [ev.c, '#ffffff'], 150, { type: 'spark', g: -40, life: 0.8 }); FX.text(ev.x, ev.y - 40, ev.s, ev.c, 1); Sound.play('chest', near * 0.5); break;
+      case 'fuse':
+        ev.c.forEach((c, i) => { el('ring', ev, 0.6 + i * 0.25, { size: 80 + i * 45, c }); burst(ev.x, ev.y - 10, 20, [c, '#ffffff'], 210, { type: 'spark', g: -50, life: 1.4 }); });
+        Sound.play('chest', near); break;
+      case 'whirl': el('elem', ev, 0.42, { e: 'whirl', r: ev.r }); FX.shake = Math.min(14, FX.shake + 4 * near); Sound.play('swing', near); Sound.play('boom', near * 0.5); break;
+      case 'icewave': el('elem', ev, 0.6, { e: 'ice', r: ev.r }); burst(ev.x, ev.y, 16, ['#e8fbff', '#8fe2ff'], 230, { type: 'spark', g: 40, life: 0.8 }); Sound.play('laser', near * 0.4); break;
+      case 'shards': el('elem', ev, 0.34, { e: 'ice', r: ev.r }); burst(ev.x, ev.y, 12, ['#e8fbff', '#8fe2ff', '#5fb4e8'], 260, { g: 300 }); Sound.play('mine', near * 0.6); break;
+      case 'skybolt':
+        el('bolt', ev, 0.3, { pts: [[ev.x + rnd(-30, 30), ev.y - 420], [ev.x + rnd(-24, 24), ev.y - 190], [ev.x, ev.y + 8]], c: 0 });
+        el('ring', ev, 0.35, { size: ev.r, c: '#cdb4ff' }); burst(ev.x, ev.y, 7, ['#ffffff', '#c3a4ff'], 180, { type: 'spark', g: 60, life: 0.5 });
+        FX.shake = Math.min(14, FX.shake + 2 * near); Sound.play('zap', near); break;
+      case 'heavy': el('elem', ev, 0.24, { e: 'heavy', r: 40 }); burst(ev.x, ev.y - 8, 8, ['#ffffff', '#ffe7a8'], 240, { type: 'spark', g: 60, life: 0.5 }); FX.shake = Math.min(14, FX.shake + 2.5 * near); Sound.play('hit', near); break;
+      case 'slam': el('elem', ev, 0.4, { e: 'slam', r: 34 }); burst(ev.x, ev.y, 9, ['#8a7a60', '#c0a080', '#5e5040'], 170); FX.shake = Math.min(14, FX.shake + 3 * near); Sound.play('thud', near); Sound.play('chop', near * 0.7); break;
       case 'strike':
         if (ev.lk === 'orbital') { // орбитальный удар программиста: лазер с неба прожигает площадь
           FX.add({ t: 'bolt', x: ev.x, y: ev.y, z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: 0.32, pts: [[ev.x, ev.y - 620], [ev.x, ev.y + 8]], c: '#8ff0ff' });

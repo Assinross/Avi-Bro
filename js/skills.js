@@ -31,6 +31,7 @@
     }
     // мастерство (после того как все боевые навыки прокачаны)
     if (p.mast && cfg.MASTERY) for (const id in p.mast) { const d = cfg.MASTERY.find(q => q.id === id); if (d) for (const k in d.stats) st[k] = (st[k] || 0) + d.stats[k] * p.mast[id]; }
+    if (AB.Paths) AB.Paths.stats(p, st); // направления развития (Хардкор)
     // надетая одежда
     if (p.eq) for (const k in p.eq) { const it = p.eq[k]; if (it && it.m) for (const q in it.m) st[q] = (st[q] || 0) + it.m[q]; }
     const oldM = p.mhp || cfg.PLAYER_MAX_HP;

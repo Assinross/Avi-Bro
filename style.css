@@ -291,3 +291,45 @@ body.touch #trader { justify-content: flex-end; align-items: flex-end; padding-b
 .saves { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; max-height: 50vh; overflow-y: auto; }
 .saverow { display: flex; gap: 10px; align-items: center; justify-content: space-between; font-size: 14px; }
 .saverow span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+
+/* ---------- Развитие (Хардкор) ---------- */
+.skill .ptag { font-size: 12px; font-weight: 800; text-align: center; }
+.skill.fusion { box-shadow: 0 0 22px #ffd24a55 inset; animation: fuseGlow 1.6s ease-in-out infinite alternate; }
+@keyframes fuseGlow { to { box-shadow: 0 0 34px #ffd24a99 inset; } }
+.pathpanel { position: relative; max-width: 1180px; max-height: calc(100vh - 24px); overflow: auto; background: rgba(7,15,31,0.96); }
+.pathtop { display: flex; flex-wrap: wrap; gap: 4px 22px; justify-content: center; font-size: 13.5px; font-weight: 700; margin: 4px 0 10px; }
+.pathtop .bpts { color: #0b1424; background: #8ef5e1; border-radius: 8px; padding: 1px 10px; }
+.pathgrid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 8px; }
+.pathcol { border: 1px solid color-mix(in srgb, var(--pc) 35%, transparent); border-radius: 12px; padding: 8px; background: color-mix(in srgb, var(--pc) 6%, transparent); display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.pathcol.own { border: 2px solid var(--pc); background: color-mix(in srgb, var(--pc) 15%, transparent); }
+.pathhead { color: var(--pc); font-weight: 800; font-size: 13.5px; display: flex; gap: 4px; }
+.pathhead b { margin-left: auto; color: #fff; }
+.pathbar { position: relative; height: 6px; border-radius: 3px; background: #0007; margin-bottom: 3px; }
+.pathbar i { position: absolute; inset: 0 auto 0 0; background: var(--pc); border-radius: 3px; }
+.pathbar s { position: absolute; top: -2px; width: 2px; height: 10px; background: #fff9; }
+.tal, .fuse { font: 600 12px 'Nunito', system-ui; color: #cdd8e6; text-align: left; border: 1px solid #ffffff1f; border-radius: 9px; background: #0006; padding: 6px 7px; display: flex; flex-direction: column; gap: 2px; }
+.tal small, .fuse small { font-size: 11px; line-height: 1.25; color: #aebccd; }
+.tal .pips { color: var(--pc); letter-spacing: 1px; font-size: 11px; }
+.tal.has { border-color: var(--pc); color: #fff; }
+.tal.up, .fuse.ready:not([disabled]) { cursor: pointer; box-shadow: 0 0 0 2px #8ef5e1aa; }
+.tal.up:hover { background: #ffffff18; }
+.pmark { font-size: 11px; line-height: 1.25; color: #8492a5; }
+.pmark b { display: inline-block; min-width: 15px; }
+.pmark.on { color: var(--pc); font-weight: 700; }
+.fusegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 6px; }
+.fuse { border-image: none; background: linear-gradient(110deg, color-mix(in srgb, var(--c1) 16%, #07101f), #07101f 50%, color-mix(in srgb, var(--c2) 16%, #07101f)); opacity: 0.72; }
+.fuse em { font-size: 10.5px; font-style: normal; color: #93a4b8; margin-top: auto; }
+.fuse.ready { opacity: 1; border-color: #ffd24a; }
+.fuse.has { opacity: 1; border: 2px solid #ffd24a; color: #ffe7a0; }
+.fuse.ready em, .fuse.has em { color: #ffd24a; }
+.pathfoot { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-top: 10px; }
+.pathfoot .btn[disabled] { opacity: 0.45; cursor: default; }
+@media (max-width: 1000px) { .pathgrid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); } }
+
+/* ---------- Игра по сети ---------- */
+.srvmore { margin: 6px 0; text-align: center; }
+.srvmore summary { cursor: pointer; font-size: 13px; color: var(--muted); }
+.nettag { position: fixed; bottom: 118px; left: 50%; transform: translateX(-50%); z-index: 6; display: flex; align-items: center; gap: 10px; padding: 6px 10px 6px 14px; border-radius: 12px; background: rgba(7,15,31,0.92); border: 1px solid #ffd24a88; font-weight: 700; font-size: 13.5px; white-space: nowrap; }
+.nettag.hidden, body.touch .nettag { display: none; }
+.nettag .btn { margin: 0; }
+.xmini { background: none; border: 0; color: #cdd8e6; font-size: 15px; cursor: pointer; }

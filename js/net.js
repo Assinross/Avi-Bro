@@ -15,6 +15,13 @@
     if (s[0] === '0') s = '1' + s.slice(1);
     return s;
   }
+  // Код хозяина постоянный: ссылка и код для друга не меняются от игры к игре
+  function myCode() {
+    let c = null;
+    try { c = localStorage.getItem('avibro-code'); } catch (e) { /* */ }
+    if (!/^[1-9]\d{3,5}$/.test(c || '')) { c = genCode(); try { localStorage.setItem('avibro-code', c); } catch (e) { /* */ } }
+    return c;
+  }
   function peerOpts() {
     const o = { debug: 1, config: { iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] } };
     if (C().PEER_SERVER) Object.assign(o, C().PEER_SERVER);
@@ -40,10 +47,10 @@
 
   // ---------- ХОСТ ----------
   // h: { ready(code), guest(), data(msg), guestLeft(), error(text) }
-  Net.host = function (h) {
+  Net.host = function (h, fresh) {
     Net.close();
     Net.role = 'host';
-    const code = genCode();
+    const code = fresh ? genCode() : myCode(); // fresh - постоянный код пока занят
     Net.code = code;
     if (local) {
       const bc = new BroadcastChannel('avibro-' + code);
@@ -81,7 +88,7 @@
     Net.peer = peer;
     peer.on('open', () => h.ready(code));
     peer.on('error', (e) => {
-      if (e.type === 'unavailable-id') { Net.host(h); return; }
+      if (e.type === 'unavailable-id') { Net.host(h, true); return; }
       h.error(errText(e));
     });
     peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) { /* */ } });

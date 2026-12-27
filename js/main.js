@@ -9,7 +9,7 @@
   };
 
   /* ============================ ЭКРАНЫ ============================ */
-  const screens = ['menu', 'cont', 'saves', 'coop', 'lobby', 'joining', 'help', 'pause', 'over', 'prof'];
+  const screens = ['menu', 'cont', 'saves', 'coop', 'joining', 'help', 'pause', 'over', 'prof'];
   function show(id) {
     screens.forEach(s => $(s).classList.toggle('hidden', s !== id));
     document.body.classList.toggle('in-game', id === null);
@@ -43,7 +43,7 @@
     if (AB.Hardcore.on()) {
       const move = C().HARDCORE.moves[me.prof];
       AB.FX.toast((App.touch ? '' : 'Q · ') + move.name + ' - ' + move.desc, '#ffdc94');
-      AB.FX.toast(App.touch ? 'Рывок и сразу приём = +50% урона' : 'Shift - рывок. Сразу нажми Q для +50% урона', '#99f7e6');
+      AB.FX.toast(App.touch ? 'Рывок и сразу приём = +50% урона' : 'Shift - рывок, сразу Q - +50% урона. Приёмы тратят ману', '#99f7e6');
     } else {
       AB.FX.toast(App.touch ? 'Выживите 99 ночей! Победы дают опыт' : 'Выживите 99 ночей! Опыт за победы над монстрами открывает боевые навыки', '#ffe7a8');
       AB.FX.toast(App.touch ? 'Джойстик слева, тап — идти или взять. Оружие бьёт само' : 'Движение: левый клик / стрелки. Оружие бьёт само, топор сам рубит деревья', '#cfe0ff');
@@ -59,7 +59,7 @@
     setAutoPick(App.autoPick, true);
     // мобильное состояние
     App.mobPanel = null; App.joy = null; App.tw = {}; App.tapSlot = null; App.lp = null;
-    App.showGear = false; App.gearSel = null; App.gearSig = null;
+    App.showGear = false; App.gearSel = null; App.gearSig = null; App.showPaths = false; App.pathsSig = null;
     if (App.touch) {
       App.goFull();
       if (innerHeight > innerWidth) AB.FX.toast('Удобнее играть, повернув телефон горизонтально', '#ffe7a8');
@@ -141,7 +141,7 @@
       el.style.borderColor = pd.color;
       el.innerHTML = `<div class="pico" style="border-color:${pd.color};color:${pd.color}"><span>${pd.icon}</span></div>
         <div class="pname" style="color:${pd.color}">${pd.name}</div><div class="pdesc">${pd.desc}</div>
-        <div class="pmove pstats" style="color:${pd.color}" ${guest || App.diff !== 'hardcore' ? 'hidden' : ''}><b>${move.name} · ${move.cd} с</b><br>${move.desc}</div>
+        <div class="pmove pstats" style="color:${pd.color}" ${guest || App.diff !== 'hardcore' ? 'hidden' : ''}><b>${move.name} · ${cfg.HARDCORE.build.mana.qCost} маны</b><br>${move.desc}</div>
         <div class="pstats">${lines.join('<br>')}</div>`;
       if (!guest) {
         const icon = el.querySelector('.pico'), face = AB.canvas(96, 96), g = face.getContext('2d');
@@ -155,107 +155,85 @@
       el.addEventListener('click', () => { AB.Sound.play('click', 1); App.prof = key; try { localStorage.setItem('avibro-prof', key); } catch (e) { /* */ } next(); });
       box.appendChild(el);
     }
-    $('btnProfBack').onclick = () => show(back);
+    $('btnProfBack').onclick = () => { if (guest) AB.Net.close(); show(back); if (back === 'coop') setupCoopScreen(); };
     show('prof');
   }
 
-  // ----- хост
-  let hostSeed = 0;
-  function startHost() {
-    show('lobby');
-    $('lobbyStatus').textContent = 'Создаём комнату…';
-    $('roomCode').textContent = '····';
-    $('roomLink').value = '';
-    hostSeed = (Math.random() * 1e9) | 0;
-    const name = playerName();
-    $('lobbyChoice').classList.add('hidden');
-    App.lobbyGuest = null;
-    // Запуск игры хостом: d - сохранение пары (или null - новый мир), gm - гость из hello
-    const hostStart = (d, gm) => {
-      $('lobbyChoice').classList.add('hidden');
-      App.lobbyGuest = null;
-      let G = null;
-      if (d) try { G = AB.Save.unpack(d, 'host'); } catch (e) { G = null; $('lobbyStatus').textContent = 'Сохранение не загрузилось - начинаем новую игру.'; }
-      if (G) {
-        const me = G.players.find(q => q.id === 0); if (me) { me.name = name; me.uid = AB.Save.uid(); }
-        const p = G.players.find(q => q.id === 1);
-        if (p) { p.name = gm.name; p.left = false; p.uid = gm.uid; } else AB.Sim.addPlayer(G, 1, gm.name, gm.prof).uid = gm.uid;
-      } else {
-        AB.setDifficulty(App.diff);
-        G = AB.Sim.create(hostSeed, 'host');
-        AB.Sim.addPlayer(G, 0, name, App.prof).uid = AB.Save.uid();
-        AB.Sim.addPlayer(G, 1, gm.name, gm.prof).uid = gm.uid;
-      }
-      App.saveKey = gm.uid === 'anon' ? null : AB.Save.keyPair(AB.Save.uid(), gm.uid); // старая версия у гостя - без сохранений
-      beginGame(G, 'host', 0);
-      if (d) AB.Render.exploredLoad(d.mm); // миникарта хоста - как была при сохранении
-      AB.Net.send({ t: 'init', seed: G.seed, wg: G.wg, id: 1, df: AB.difficulty });
-      AB.Net.send(AB.Sim.snapshot(G, true));
-    };
-    $('btnLobbyCont').onclick = () => { const L = App.lobbyGuest; if (L) hostStart(L.save, L); };
-    $('btnLobbyNew').onclick = () => { const L = App.lobbyGuest; if (L) hostStart(null, L); };
+  // ----- хост: игра начинается сразу, друг входит в любой момент
+  // Одиночество хоста: пока друга нет, работает пауза, как в одиночной игре
+  const alone = () => App.mode === 'solo' || (App.mode === 'host' && !AB.Net.open);
+  // d - сохранение сетевой игры или null (новый мир)
+  function startHost(d) {
+    let G = null;
+    if (d) {
+      try { G = AB.Save.unpack(d, 'host'); } catch (e) { $('coopErr').textContent = 'Сохранение не загрузилось: ' + e.message; return; }
+      const me = G.players.find(q => q.id === 0), p = G.players.find(q => q.id === 1);
+      if (me) { me.name = playerName(); me.uid = AB.Save.uid(); App.prof = me.prof; }
+      if (p) p.left = true; // друг ещё не вошёл: его герой ждёт с прогрессом
+    } else {
+      AB.setDifficulty(App.diff);
+      G = AB.Sim.create((Math.random() * 1e9) | 0, 'host');
+      AB.Sim.addPlayer(G, 0, playerName(), App.prof).uid = AB.Save.uid();
+    }
+    App.saveKey = d ? d.key : AB.Save.keyNet();
+    App.netUrl = ''; App.netTagOff = false;
+    beginGame(G, 'host', 0);
+    if (d) AB.Render.exploredLoad(d.mm); // миникарта хоста - как была при сохранении
+    openRoom();
+  }
+  function openRoom(retry) {
     AB.Net.host({
-      name, prof: App.prof ? (C().PROFESSIONS[App.prof] || {}).name : '',
+      name: playerName(), prof: App.prof ? (C().PROFESSIONS[App.prof] || {}).name : '',
       ready(code) {
-        $('roomCode').textContent = code;
-        const url = AB.Net.shareBase() + '?room=' + code + (AB.Net.isLocal ? '&local=1' : '');
-        $('roomLink').value = url;
-        $('lobbyStatus').textContent = AB.Net.server ? 'Ожидание второго игрока… Он увидит вашу комнату в списке «Комнаты в сети».' : 'Ожидание второго игрока… Сообщите ему код или ссылку.';
+        App.netUrl = AB.Net.server ? AB.Net.shareBase() : AB.Net.shareBase() + '?room=' + code + (AB.Net.isLocal ? '&local=1' : '');
+        App.netText = AB.Net.server ? `Друг открывает ${App.netUrl.replace(/^https?:\/\/|\/$/g, '')} и жмёт "Войти"` : `Код для друга: ${code}`;
+        $('netTagText').textContent = $('pauseNetText').textContent = App.netText;
+        if (App.touch) AB.FX.toast(App.netText, '#ffd24a');
       },
-      guest() {
-        $('lobbyStatus').textContent = 'Игрок подключается…';
-      },
+      guest() { /* ждём hello */ },
       data(m) {
+        const G = App.G;
+        if (App.mode !== 'host' || App.state !== 'play' || !G) return;
+        let p = G.players.find(q => q.id === 1);
         if (m.t === 'hello') {
-          const gm = { name: (m.name || 'Друг').slice(0, 12), prof: m.prof, uid: AB.Save.cleanUid(m.uid) };
-          if (App.state === 'play' && App.mode === 'host') {
-            // возвращение в идущую игру: только тот же напарник
-            const G = App.G;
-            let p = G.players.find(q => q.id === 1);
-            if (p && p.uid && p.uid !== 'anon' && gm.uid !== 'anon' && p.uid !== gm.uid) { AB.Net.send({ t: 'deny', s: `В этой игре играет другой напарник (${p.name}).` }); return; }
-            if (!p) { p = AB.Sim.addPlayer(G, 1, gm.name, gm.prof); p.uid = gm.uid; }
-            else { p.name = gm.name; p.left = false; }
-            AB.Sim.msg(G, `${p.name} подключился!`, -1, '#8fe08a');
-            AB.Net.send({ t: 'init', seed: G.seed, wg: G.wg, id: 1, df: AB.difficulty });
-            AB.Net.send(AB.Sim.snapshot(G, true));
-            return;
+          const uid = AB.Save.cleanUid(m.uid), name = (m.name || 'Друг').slice(0, 12);
+          if (!p && !m.prof) { AB.Net.send({ t: 'prof' }); return; } // новый герой: пусть выберет профессию
+          if (!p) { p = AB.Sim.addPlayer(G, 1, name, m.prof); if (AB.Hardcore.on()) AB.Paths.catchUp(G, p); }
+          p.name = name; p.uid = uid; p.left = false; p._inT = 0;
+          AB.Sim.msg(G, `${p.name} подключился!`, -1, '#8fe08a');
+          AB.Net.send({ t: 'init', seed: G.seed, wg: G.wg, id: 1, df: AB.difficulty });
+          AB.Net.send(AB.Sim.snapshot(G, true));
+        } else if (p && m.t === 'in') {
+          // защита от телепортов: допустимый шаг растёт со временем с прошлого пакета (лаг не «замораживает» гостя навсегда)
+          if (!p.dead && !p.left && m.tp === p.tp) {
+            const now = performance.now(), gap = Math.min(3, (now - (p._inT || now)) / 1000);
+            const lim = 80 + AB.playerSpeed(p) * gap * 1.5, d = AB.dist(p.x, p.y, m.x, m.y);
+            if (d <= lim) { p.x = m.x; p.y = m.y; }
+            else { p.x += (m.x - p.x) / d * lim; p.y += (m.y - p.y) / d * lim; }
+            p._inT = now;
           }
-          App.lobbyGuest = gm;
-          if (gm.uid === 'anon') { hostStart(null, gm); return; }
-          AB.Save.load(AB.Save.keyPair(AB.Save.uid(), gm.uid)).then(d => {
-            if (App.lobbyGuest !== gm || App.state === 'play') return; // гость ушёл, пока читали сохранение
-            if (!AB.Save.ok(d)) { hostStart(null, gm); return; }
-            gm.save = d;
-            $('lobbyChoiceNote').textContent = `Есть сохранение: ${AB.Save.label(d)}`;
-            $('lobbyChoice').classList.remove('hidden');
-            $('lobbyStatus').textContent = `${gm.name} подключился. Продолжить сохранение или начать новую игру?`;
-            AB.Net.send({ t: 'wait' });
-          });
-        } else if (App.mode === 'host' && App.G) {
-          const p = App.G.players.find(q => q.id === 1);
-          if (!p) return;
-          if (m.t === 'in') {
-            // защита от телепортов: допустимый шаг растёт со временем с прошлого пакета (лаг не «замораживает» гостя навсегда)
-            if (!p.dead && !p.left && m.tp === p.tp) {
-              const now = performance.now(), gap = Math.min(3, (now - (p._inT || now)) / 1000);
-              const lim = 80 + AB.playerSpeed(p) * gap * 1.5, d = AB.dist(p.x, p.y, m.x, m.y);
-              if (d <= lim) { p.x = m.x; p.y = m.y; }
-              else { p.x += (m.x - p.x) / d * lim; p.y += (m.y - p.y) / d * lim; }
-              p._inT = now;
-            }
-            p.a = m.a; p.moving = !!m.mv; p.run = !!m.rn;
-          } else if (m.t === 'cmd') AB.Sim.command(App.G, 1, m.c, m.x, m.y);
-        }
+          p.a = m.a; p.moving = !!m.mv; p.run = !!m.rn;
+        } else if (p && m.t === 'cmd') AB.Sim.command(G, 1, m.c, m.x, m.y);
       },
       guestLeft() {
-        if (App.lobbyGuest) { App.lobbyGuest = null; $('lobbyChoice').classList.add('hidden'); }
-        const pl = App.G && App.G.players.find(q => q.id === 1);
-        if (pl) pl.left = true; // ушедший не считается в кооп-балансе, но может вернуться тем же кодом
-        if (App.state === 'play' && App.mode === 'host') AB.Sim.msg(App.G, 'Второй игрок отключился. Он может вернуться по тому же коду.', -1, '#ff9d7a');
-        else $('lobbyStatus').textContent = 'Игрок отключился. Ожидание…';
+        const p = App.G && App.G.players.find(q => q.id === 1);
+        if (!p || p.left || App.mode !== 'host' || App.state !== 'play') return;
+        p.left = true; // ушедший не считается в кооп-балансе, но может вернуться к своему герою
+        AB.Sim.msg(App.G, `${p.name} отключился. Может вернуться в любой момент.`, -1, '#ff9d7a');
       },
-      error(t) { $('lobbyStatus').textContent = t; },
+      error(t) { // игра идёт дальше, комнату пробуем открыть снова
+        if (App.mode !== 'host' || App.state !== 'play') return;
+        if (!retry) AB.FX.toast(t, '#ff9d7a');
+        $('netTagText').textContent = $('pauseNetText').textContent = 'Друг пока не может войти: нет связи. Пробую снова';
+        clearTimeout(App.roomT);
+        App.roomT = setTimeout(() => { if (App.mode === 'host' && App.state === 'play' && !AB.Net.open) openRoom(true); }, 6000);
+      },
     });
+  }
+  function copyLink(b) {
+    const t = b.dataset.t || (b.dataset.t = b.textContent);
+    const done = (ok) => { b.textContent = ok ? 'Скопировано ✓' : App.netUrl; setTimeout(() => b.textContent = t, ok ? 1500 : 8000); };
+    try { navigator.clipboard.writeText(App.netUrl).then(() => done(true), () => done(false)); } catch (e) { done(false); } // по http без шифрования буфер недоступен: показываем адрес
   }
 
   // ----- гость
@@ -268,30 +246,36 @@
     const name = playerName();
     let G = null;
     AB.Net.join(code, {
-      open() { $('joinStatus').textContent = 'Соединение установлено, загрузка мира…'; AB.Net.send({ t: 'hello', name, prof: App.prof, uid: AB.Save.uid() }); },
+      open() {
+        $('joinStatus').textContent = 'Соединение установлено, загрузка мира…';
+        try { localStorage.setItem('avibro-room', code); } catch (e) { /* */ }
+        AB.Net.send({ t: 'hello', name, uid: AB.Save.uid() });
+      },
       data(m) {
         if (m.t === 'full') { $('joinStatus').textContent = 'В комнате уже два игрока.'; return; }
-        if (m.t === 'wait') { $('joinStatus').textContent = 'Хост выбирает: продолжить или новая игра…'; return; }
-        if (m.t === 'deny') { AB.Net.close(); if (App.state === 'play') endToMenu(m.s); else $('joinStatus').textContent = m.s; return; }
+        if (m.t === 'prof') { // героя ещё нет: выбираем профессию
+          chooseProf(() => { show('joining'); AB.Net.send({ t: 'hello', name, prof: App.prof, uid: AB.Save.uid() }); }, 'coop', true);
+          return;
+        }
         if (m.t === 'init') {
           AB.setDifficulty(m.df || 'hardcore');
           G = AB.Sim.create(m.seed, 'guest', m.wg || 1); // мир той же версии генератора, что у хоста
           App.myId = m.id;
           App.pendingGuest = G;
-        } else if (m.t === 's' && (G || App.G)) {
-          const g = App.pendingGuest || App.G;
+        } else if (m.t === 's' && G) {
+          const g = G;
           AB.Sim.applySnapshot(g, m, App.myId);
           if (App.pendingGuest) { App.pendingGuest = null; beginGame(g, 'guest', App.myId); }
         }
       },
       closed() {
-        if (App.state === 'play' && App.mode === 'guest') { endToMenu('Хост закрыл игру или соединение потеряно.'); }
+        if (App.state === 'play' && App.mode === 'guest') endToMenu('Друг закрыл игру или связь пропала. Прогресс сохранён у него.');
+        else { show('coop'); setupCoopScreen(); $('coopErr').textContent = 'Друг закрыл игру.'; }
       },
       error(t) { $('joinStatus').textContent = t; },
     });
   }
 
-  // Экран «Игра вдвоём»: со своего сервера — ссылка и список комнат; из интернета — скачать сервер
   // Проверить обновление. С server.py - скачать с GitHub и перезапустить сервер;
   // иначе (GitHub Pages) - сравнить загруженные файлы со свежими с сайта и перезагрузить страницу, если отличаются
   function checkUpdate(b) {
@@ -347,39 +331,54 @@
   }
 
   function setupCoopScreen() {
-    const sv = AB.Net.server; App.roomsSig = null;
-    $('lanBox').classList.toggle('hidden', !sv);
-    $('roomsBox').classList.toggle('hidden', !sv);
-    $('codeBox').classList.toggle('hidden', !!sv);
-    $('srvBox').classList.toggle('hidden', !!sv);
+    const sv = AB.Net.server; App.roomsSig = null; App.netSave = null;
+    $('coopErr').textContent = '';
+    for (const [id, on] of [['roomsBox', sv], ['srvCtl', sv], ['codeBox', !sv], ['srvBox', !sv]]) $(id).classList.toggle('hidden', !on);
+    // последняя сетевая игра, где я был хозяином мира
+    $('btnNetCont').classList.add('hidden'); $('btnHost').classList.add('gold');
+    AB.Save.list().then(list => {
+      const h = list.find(q => q.key.startsWith('pair-' + AB.Save.uid() + '-') && AB.Save.ok(q)); if (!h) return;
+      App.netSave = h;
+      $('btnNetCont').textContent = 'Продолжить · ' + AB.Save.label(h);
+      $('btnNetCont').classList.remove('hidden'); $('btnHost').classList.remove('gold');
+    });
     if (sv) {
       const links = sv.links || [`http://${location.host}`];
       $('lanLink').textContent = links[0]; $('lanLink').href = links[0];
       $('lanAlt').textContent = links.length > 1 ? 'Если не открывается: ' + links.slice(1).join(' · ') : '';
       pollRooms();
-    } else { try { $('srvUrl').value = localStorage.getItem('avibro-srv') || ''; } catch (e) { /* */ } }
+    } else {
+      try { $('srvUrl').value = localStorage.getItem('avibro-srv') || ''; if (!$('code').value) $('code').value = localStorage.getItem('avibro-room') || ''; } catch (e) { /* */ }
+    }
   }
+  // Игры друзей на нашем сервере: видны и в главном меню, и на экране "Игра по сети"
   function pollRooms() {
     clearTimeout(App.roomsT);
-    if (!AB.Net.server || $('coop').classList.contains('hidden')) return;
+    if (!AB.Net.server || App.state === 'play') return;
+    const inMenu = !$('menu').classList.contains('hidden');
+    if (!inMenu && $('coop').classList.contains('hidden')) { App.roomsT = setTimeout(pollRooms, 1500); return; }
     fetch('/rooms', { cache: 'no-store' }).then(r => r.json()).then(list => {
-      const sig = JSON.stringify(list); if (sig === App.roomsSig) return; App.roomsSig = sig; // перерисовываем только при изменениях — иначе клик «проваливается»
-      const box = $('roomsList'); box.innerHTML = '';
-      if (!list.length) box.innerHTML = '<span class="note">Пока никто не создал комнату. Создайте её на одном компьютере — на втором она появится здесь сама.</span>';
-      list.forEach(rm => {
-        const el = document.createElement('div'); el.className = 'room';
-        el.innerHTML = `<span><b>${String(rm.name || 'Игрок').replace(/[<>&]/g, '')}</b>${rm.prof ? ' · ' + String(rm.prof).replace(/[<>&]/g, '') : ''}${rm.full ? ' · <span class="note">занята</span>' : ''}</span>`;
-        const b = document.createElement('button'); b.className = 'btn small gold'; b.textContent = 'Войти'; b.disabled = rm.full;
-        b.addEventListener('click', () => { AB.Sound.play('click', 1); clearTimeout(App.roomsT); chooseProf(() => startJoin(rm.code), 'coop', true); });
-        el.appendChild(b); box.appendChild(el);
-      });
+      const sig = JSON.stringify(list); if (sig === App.roomsSig) return; App.roomsSig = sig; // перерисовываем только при изменениях - иначе клик "проваливается"
+      const draw = (box, rooms, empty) => {
+        box.innerHTML = rooms.length || !empty ? '' : `<span class="note">${empty}</span>`;
+        rooms.forEach(rm => {
+          const el = document.createElement('div'); el.className = 'room';
+          el.innerHTML = `<span><b>${String(rm.name || 'Игрок').replace(/[<>&]/g, '')}</b>${rm.prof ? ' · ' + String(rm.prof).replace(/[<>&]/g, '') : ''}${rm.full ? ' · <span class="note">уже вдвоём</span>' : ''}</span>`;
+          const b = document.createElement('button'); b.className = 'btn small gold'; b.textContent = 'Войти'; b.disabled = rm.full;
+          b.addEventListener('click', () => { AB.Sound.play('click', 1); clearTimeout(App.roomsT); startJoin(rm.code); });
+          el.appendChild(b); box.appendChild(el);
+        });
+      };
+      draw($('roomsList'), list, 'Друг ещё не начал игру. Когда начнёт, она появится здесь сама.');
+      const free = list.filter(r => !r.full);
+      $('menuRooms').classList.toggle('hidden', !free.length); draw($('menuRooms'), free);
     }).catch(() => { /* */ }).finally(() => { App.roomsT = setTimeout(pollRooms, 1500); });
   }
 
   function endToMenu(msg) {
-    AB.Net.close();
+    AB.Net.close(); clearTimeout(App.roomT); $('netTag').classList.add('hidden');
     startAttract();
-    show('menu');
+    show('menu'); App.roomsSig = null; pollRooms();
     if (msg) { $('menuMsg').textContent = msg; setTimeout(() => $('menuMsg').textContent = '', 6000); }
   }
 
@@ -394,14 +393,16 @@
       if (App.state !== 'play') return;
       if (k === 'Tab') { e.preventDefault(); if (!e.repeat) toggleBuild(); return; }
       if (k === 'KeyI' && !e.repeat && !App.paused) { toggleGear(); return; }
+      if (k === 'KeyL' && !e.repeat && !App.paused && AB.Hardcore.on()) { togglePaths(); return; }
+      if (k === 'Escape' && App.showPaths) { togglePaths(); return; }
       if (k === 'Escape' && !App.touch && App.mobPanel && !App.buildMode) { App.mobPanel = null; return; }
       if (k === 'Escape') { if (App.showGear) { toggleGear(); return; } if (App.buildMode) { App.buildMode = null; return; } if (App.lvOpen) { App.lvOpen = false; App.lvSig = null; return; } const me0e = App.me(); if (me0e && me0e.ao && !me0e.offers && !App.abDefer) { App.abDefer = true; App.lvSig = null; return; } if (App.selRef) { App.selRef = null; return; } togglePause(); return; }
       if (App.paused) return;
       App.keys.add(k);
       if (e.repeat) return;
       const me0 = App.me();
-      if (AB.Hardcore.on() && (k === 'ShiftLeft' || k === 'ShiftRight' || k === 'KeyQ')) {
-        if (!App.showGear && !App.lvOpen && !App.buildMode && !abShown(me0)) combatAction(k === 'KeyQ' ? 'moveSkill' : 'dash');
+      if (AB.Hardcore.on() && (k === 'ShiftLeft' || k === 'ShiftRight' || k === 'KeyQ' || k === 'KeyR')) {
+        if (!App.showGear && !App.showPaths && !App.lvOpen && !App.buildMode && !abShown(me0)) combatAction(k === 'KeyQ' ? 'moveSkill' : k === 'KeyR' ? 'spell' : 'dash');
         return;
       }
       if (k.startsWith('Digit')) {
@@ -629,9 +630,10 @@
     if (c.c === 'buildno') { AB.FX.toast(c.v, '#ff9d7a'); return; }
     if (c.c === 'm:pause') { togglePause(); return; }
     if (c.c === 'm:gear') { toggleGear(); return; }
+    if (c.c === 'm:paths') { togglePaths(); return; }
     if (c.c === 'm:panel') { App.mobPanel = App.mobPanel === c.v ? null : c.v; return; }
     if (c.c === 'm:nop') return;
-    if (c.c === 'dash' || c.c === 'moveSkill') { combatAction(c.c); return; }
+    if (c.c === 'dash' || c.c === 'moveSkill' || c.c === 'spell') { combatAction(c.c); return; }
     if (c.c === 'm:run') { App.runMob = !App.runMob; AB.FX.toast(App.runMob ? 'Бег включён — сытость тратится в 4 раза быстрее' : 'Шагом', '#bfe4ff'); return; }
     if (c.c === 'm:cancelbuild') { App.buildMode = null; return; }
     if (c.c === 'eat' && !c.v) { command('eat'); return; }
@@ -680,7 +682,7 @@
     b.disabled = coins < cost; b.style.opacity = coins < cost ? 0.5 : 1;
     b.title = coins < cost ? `В казне ${Math.floor(coins)} $` : '';
   }
-  const pauseOnChoice = () => AB.Hardcore.on() && App.mode === 'solo';
+  const pauseOnChoice = () => AB.Hardcore.on() && alone();
   const choiceNote = () => pauseOnChoice() ? 'Игра на паузе.' : 'Игра продолжается!';
   // Карточки выбора умения
   function updateLevelUI(me) {
@@ -691,7 +693,7 @@
     const showOffers = offers && App.lvOpen;
     App.aoWasOpen = false;
     if (!showOffers && me && !me.dead && App.state === 'play' && abShown(me)) { App.aoWasOpen = true; abilityUI(me, box); return; }
-    if (me && !(me.aq > 0)) App.abDefer = false;
+    if (me && !(me.aq > 0 || (me.ao && me.ao.length))) App.abDefer = false;
     $('btnLater').classList.add('hidden'); $('btnReroll').classList.remove('hidden');
     if (!showOffers) { box.classList.add('hidden'); App.lvSig = null; if (!offers) App.lvOpen = false; return; }
     const coinsHave = Math.floor(App.G.coins || 0);
@@ -733,7 +735,7 @@
     const iron = AB.Sim.ironOf(G, me);
     const sig = 'ab' + JSON.stringify(me.ao) + me.aq + iron + '|' + (me.arr || 0) + '|' + Math.floor(G.coins || 0);
     box.classList.remove('hidden');
-    $('btnLater').classList.remove('hidden'); $('btnReroll').classList.toggle('hidden', !!me.ao[0].gift);
+    $('btnLater').classList.remove('hidden'); $('btnReroll').classList.toggle('hidden', !!(me.ao[0].gift || me.ao[0].dir));
     if (sig === App.lvSig) return;
     App.lvSig = sig;
     rerollButton(me.arr);
@@ -754,8 +756,9 @@
       });
       return;
     }
+    if (AB.Hardcore.on() && me.ao[0].dir) { dirCards(me); return; }
     const mastery = me.ao.some(o => o.mast);
-    $('lvTitle').textContent = mastery ? `Уровень опыта ${me.xl}: мастерство` : `Уровень опыта ${me.xl}: боевой навык`;
+    $('lvTitle').textContent = mastery ? `Уровень опыта ${me.xl}: мастерство` : AB.Hardcore.on() ? `Уровень опыта ${me.xl}: выбери усиление` : `Уровень опыта ${me.xl}: боевой навык`;
     $('lvTitle').className = 'lvtitle ab';
     const learned = AB.Sim.abLearned(me);
     if (mastery) {
@@ -780,6 +783,7 @@
     $('lvSub').textContent = `Навыков: ${learned} из ${cfg.ABILITY_MAX} (плюс начальное оружие). ` + (learned >= cfg.ABILITY_MAX ? 'Все слоты заняты — улучшайте взятые навыки. ' : 'Возьмите новый навык или улучшите взятый. ') + (me.aq > 1 ? `Ещё выборов: ${me.aq - 1}. ` : '') + choiceNote();
     const cards = $('lvCards'); cards.innerHTML = '';
     me.ao.forEach((o, i) => {
+      if (o.tal || o.fus) { cards.appendChild(pathCard(me, o, i)); return; }
       const def = AB.Sim.abDef(o.id); if (!def) return;
       const cur = me.ab.find(a => a.id === o.id);
       const pc = cfg.PROFESSIONS[def.prof].color, col = o.lv >= 4 ? '#dfe8ee' : o.lv > 1 ? '#6ac8ff' : pc;
@@ -799,6 +803,7 @@
       el.innerHTML = `<div class="key">${i + 1}</div><div class="sico" style="color:${pc}">${def.icon}</div>
         <div class="sname">${def.name}</div>
         <div class="stier" style="color:${col}">${cur ? `${def.start ? 'Начальное оружие: ' : 'Улучшение: '}ур. ${cur.lv} → ${o.lv}` : 'Новый навык'}</div>
+        ${pathTag(o.id)}
         ${o.card && AB.Survival && AB.Survival.isMode() ? `<div class="stier" style="color:#ffd24a">Карта: ${AB.Survival.cardName(o.card)}</div><div class="sline">${AB.Survival.cardDesc(o.card)}</div>` : ''}
         <div class="snote">${def.desc}</div>
         ${lines.map(l => `<div class="sline">${l}</div>`).join('')}
@@ -1054,7 +1059,7 @@
   }
 
   /* ============================ СНАРЯЖЕНИЕ ============================ */
-  function toggleGear() { App.showGear = !App.showGear; App.gearSig = null; App.gearSel = null; if (App.showGear) App.mobPanel = null; }
+  function toggleGear() { App.showGear = !App.showGear; App.gearSig = null; App.gearSel = null; if (App.showGear) { App.mobPanel = null; App.showPaths = false; } }
   App.toggleGear = toggleGear;
   const esc = (t) => String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
   function statLine(k, v, cmp) {
@@ -1130,6 +1135,96 @@
     });
     $('gearClose').addEventListener('click', () => { AB.Sound.play('click', 1); toggleGear(); });
   }
+  /* ======================= РАЗВИТИЕ (Хардкор) ======================= */
+  const PB = () => C().HARDCORE.build;
+  function togglePaths() { App.showPaths = !App.showPaths; App.pathsSig = null; if (App.showPaths) { App.showGear = false; App.mobPanel = null; } }
+  App.togglePaths = togglePaths;
+  const pathName = (k) => { const d = PB().paths[k]; return `<span style="color:${d.color}">${d.icon} ${d.name}</span>`; };
+  const pathTag = (id) => { const t = AB.Hardcore.on() && PB().tags[id]; return t ? `<div class="ptag">${pathName(t)} +1</div>` : ''; };
+  // Выбор направления: 2-й уровень - стихия, 3-й - манера боя
+  function dirCards(me) {
+    const el0 = PB().paths[me.ao[0].id].kind === 'el';
+    $('lvTitle').className = 'lvtitle ab';
+    $('lvTitle').textContent = el0 ? 'Выбери стихию' : 'Выбери манеру боя';
+    $('lvSub').textContent = (el0 ? 'Она задаёт твою магию и заклинание R. ' : 'Она решает, где тебе стоять в бою. ') + 'Таланты выбранного направления выпадают чаще, остальные тоже можно брать. Передумаешь - сброс у костра. ' + choiceNote();
+    const cards = $('lvCards'); cards.innerHTML = '';
+    me.ao.forEach((o, i) => {
+      const d = PB().paths[o.id], tl = Object.values(PB().talents).filter(t => t.path === o.id), el = document.createElement('div');
+      el.className = 'skill'; el.style.borderColor = d.color; el.style.background = `linear-gradient(160deg,${d.color}33,#091425 75%)`;
+      el.innerHTML = `<div class="key">${i + 1}</div><div class="sico" style="color:${d.color}">${d.icon}</div><div class="sname" style="color:${d.color}">${d.name}</div>
+        <div class="sline">${d.desc}</div><div class="snote">Таланты: ${tl.map(t => t.name).join(', ')}</div>`;
+      el.addEventListener('click', () => pickAbility(i));
+      cards.appendChild(el);
+    });
+  }
+  // Карта таланта или слияния в выборе уровня
+  function pathCard(me, o, i) {
+    const b = PB(), el = document.createElement('div'); el.className = 'skill';
+    if (o.fus) {
+      const d = b.fusions[o.id], [c1, c2] = d.of.map(k => b.paths[k].color);
+      el.classList.add('fusion'); el.style.borderColor = '#ffd24a'; el.style.background = `linear-gradient(120deg,${c1}44,#0b1424 45%,#0b1424 55%,${c2}44)`;
+      el.innerHTML = `<div class="key">${i + 1}</div><div class="sico">${d.of.map(k => b.paths[k].icon).join('+')}</div><div class="sname" style="color:#ffd24a">${d.name}</div>
+        <div class="stier" style="color:#ffd24a">Слияние</div><div class="ptag">${d.of.map(pathName).join(' + ')}</div><div class="sline">${d.desc}</div>`;
+    } else {
+      const d = b.talents[o.id], pd = b.paths[d.path], have = o.lv - 1, pts = AB.Paths.points(me)[d.path], nx = b.marks.findIndex(v => v > pts);
+      el.style.borderColor = pd.color; el.style.boxShadow = `0 0 ${6 + o.lv * 3}px ${pd.color}44 inset`;
+      el.innerHTML = `<div class="key">${i + 1}</div><div class="sico" style="color:${pd.color}">${pd.icon}</div><div class="sname">${d.name}</div>
+        <div class="stier" style="color:${pd.color}">${pd.name} · ранг ${have ? have + ' → ' : ''}${o.lv}</div><div class="sline">${AB.Paths.text(d, o.lv)}</div>
+        ${nx >= 0 ? `<div class="snote">${pts + 1} из ${b.marks[nx]} очков: ${pd.marks[nx]}</div>` : ''}`;
+    }
+    el.addEventListener('click', () => pickAbility(i));
+    return el;
+  }
+  function updatePathsUI(me) {
+    const box = $('paths'), P = AB.Paths, G = App.G;
+    if (!App.showPaths || !AB.Hardcore.on() || !me || !me.tal || App.state !== 'play') { box.classList.add('hidden'); App.pathsSig = null; return; }
+    box.classList.remove('hidden');
+    const b = PB(), pts = P.points(me), cost = P.respecCost(me), near = P.atFire(G, me);
+    const sig = JSON.stringify([me.tal, me.dirs, me.fus, me.bp, me.ab, near, G.coins >= cost, P.manaMax(me), App.resetArm]);
+    if (sig === App.pathsSig) return;
+    App.pathsSig = sig;
+    const sp = P.spell(me), e = P.element(me);
+    $('pathsTop').innerHTML = `<div>${(me.dirs || []).length ? 'Твой путь: ' + me.dirs.map(pathName).join(' + ') : 'Направление выбирается на 2 и 3 уровнях опыта'}</div>
+      <div>Мана <b style="color:#6fb6ff">${Math.round(P.manaMax(me))}</b>, +${P.manaRegen(me).toFixed(1)}/с · Q - ${b.mana.qCost}, R - ${b.mana.spellCost}</div>
+      <div>R: ${sp ? `<b style="color:${b.paths[sp].color}">${b.spells[sp].name}</b> - ${b.spells[sp].desc.toLowerCase()}` : `откроется на ${b.marks[0]} очках стихии${e ? ` (${b.paths[e].name}: ${pts[e]})` : ''}`}</div>
+      ${me.bp > 0 ? `<div class="bpts">Свободных очков: ${me.bp} - жми на талант</div>` : ''}`;
+    $('pathsGrid').innerHTML = Object.keys(b.paths).map(k => {
+      const d = b.paths[k], n = pts[k], own = (me.dirs || []).includes(k);
+      return `<div class="pathcol${own ? ' own' : ''}" style="--pc:${d.color}"><div class="pathhead">${d.icon} ${d.name}<b>${n}</b></div>
+        <div class="pathbar"><i style="width:${Math.min(100, n * 10)}%"></i>${b.marks.map(m => `<s style="left:${m * 10}%"></s>`).join('')}</div>
+        ${Object.keys(b.talents).filter(id => b.talents[id].path === k).map(id => {
+          const t = b.talents[id], r = P.rank(me, id), up = me.bp > 0 && r < b.maxRank;
+          return `<button class="tal${r ? ' has' : ''}${up ? ' up' : ''}" data-tal="${id}" ${up ? '' : 'disabled'}><b>${t.name}</b><span class="pips">${'●'.repeat(r)}${'○'.repeat(b.maxRank - r)}</span><small>${P.text(t, r || 1)}</small></button>`;
+        }).join('')}
+        ${d.marks.map((m, i) => `<div class="pmark${n >= b.marks[i] ? ' on' : ''}"><b>${b.marks[i]}</b> ${m}</div>`).join('')}</div>`;
+    }).join('');
+    const ready = P.fuseReady(me);
+    $('fuseCount').textContent = `${me.fus.length} из ${b.fuseMax} · нужно по ${b.fuseNeed} очка в двух направлениях`;
+    $('pathsFuse').innerHTML = Object.keys(b.fusions).sort((x, y) => { const w = (id) => (me.fus.includes(id) ? 100 : 0) + b.fusions[id].of.reduce((a, k) => a + Math.min(b.fuseNeed, pts[k]), 0); return w(y) - w(x); }).map(id => {
+      const d = b.fusions[id], has = me.fus.includes(id), can = ready.includes(id) && me.bp > 0;
+      return `<button class="fuse${has ? ' has' : ready.includes(id) ? ' ready' : ''}" data-fuse="${id}" ${can ? '' : 'disabled'} style="--c1:${b.paths[d.of[0]].color};--c2:${b.paths[d.of[1]].color}">
+        <b>${d.of.map(k => b.paths[k].icon).join('')} ${d.name}</b><small>${d.desc}</small><em>${has ? 'Взято' : ready.includes(id) ? (me.bp > 0 ? 'Взять за очко' : 'Ждёт в картах уровня') : d.of.map(k => `${b.paths[k].name} ${Math.min(pts[k], b.fuseNeed)}/${b.fuseNeed}`).join(' · ')}</em></button>`;
+    }).join('');
+    const arm = App.resetArm, price = cost ? cost + ' $' : 'бесплатно', ok = near && G.coins >= cost;
+    $('pathsFoot').innerHTML = `<button class="btn small" data-reset="all" ${ok ? '' : 'disabled'}>${arm === 'all' ? 'Точно сбросить? Нажми ещё раз' : 'Сбросить таланты и слияния · ' + price}</button>
+      ${me.ab.filter(a => !AB.Sim.abDef(a.id).start).map(a => `<button class="btn small ghost" data-reset="${a.id}" ${ok ? '' : 'disabled'}>${arm === a.id ? 'Точно забыть?' : `Забыть "${AB.Sim.abDef(a.id).name}" ур. ${a.lv}`}</button>`).join('')}
+      <span class="note">${near ? 'Очки и выборы вернутся полностью. Первый сброс бесплатный, дальше дороже.' : 'Сброс доступен у главного костра.'}</span>`;
+  }
+  function setupPathsUI() {
+    $('paths').addEventListener('click', (ev) => {
+      const el = ev.target.closest('button'); if (!el || el.disabled) return;
+      AB.Sound.play('click', 1);
+      if (el.id === 'pathsClose') { togglePaths(); return; }
+      if (el.dataset.tal) sendCmd('talup', el.dataset.tal);
+      else if (el.dataset.fuse) sendCmd('fuseup', el.dataset.fuse);
+      else if (el.dataset.reset) {
+        const id = el.dataset.reset;
+        if (App.resetArm !== id) { App.resetArm = id; clearTimeout(App.resetT); App.resetT = setTimeout(() => { App.resetArm = null; }, 3000); return; }
+        App.resetArm = null; sendCmd(id === 'all' ? 'respec' : 'forget', id);
+        if (id === 'all') togglePaths(); // сразу открывается новый выбор направления
+      }
+    });
+  }
   function updateBuildUI(me) {
     const cfg = C();
     const box = $('build');
@@ -1154,7 +1249,7 @@
   function togglePause() {
     App.paused = !App.paused;
     show(App.paused ? 'pause' : null);
-    $('pauseNote').textContent = (App.mode === 'solo' ? 'Игра на паузе' : 'В игре вдвоём время не останавливается!') + ` · Сложность: ${(AB.DIFFS[AB.difficulty] || {}).name || ''}`;
+    $('pauseNote').textContent = (alone() ? 'Игра на паузе' : 'В игре вдвоём время не останавливается!') + ` · Сложность: ${(AB.DIFFS[AB.difficulty] || {}).name || ''}`;
     $('btnSave').classList.toggle('hidden', !App.saveKey || App.mode === 'guest');
   }
 
@@ -1288,7 +1383,7 @@
     const me = App.me();
     // Ожидающая награда не мешает бою. Пауза только при открытых карточках в соло.
     const choosing = pauseOnChoice() && me && !me.dead && ((me.offers && App.lvOpen) || abShown(me));
-    const running = !choosing && !(App.paused && App.mode === 'solo') && !G.over;
+    const running = !choosing && !(App.paused && alone()) && !G.over;
     if (running) {
       controlLocal(me, dt);
       if (App.mode === 'solo' || App.mode === 'host') {
@@ -1338,6 +1433,9 @@
     updateBuildingUI(me);
     updateBuildUI(me);
     updateGearUI(me);
+    updatePathsUI(me);
+    const wait = App.mode === 'host' && App.state === 'play' && !AB.Net.open && !!$('netTagText').textContent;
+    $('netTag').classList.toggle('hidden', !wait || App.netTagOff || App.paused); $('pauseNet').classList.toggle('hidden', !wait);
     updateTraderUI(me);
     townArrival(me);
   }
@@ -1401,6 +1499,7 @@
   /* ============================ ИНИЦИАЛИЗАЦИЯ ============================ */
   function init() {
     App.netReady = AB.Net.detect().then(sv => {
+      if (sv) pollRooms();
       if (sv) { const el = $('netInfo'); el.textContent = `Свой сервер: игра вдвоём без интернета. Ссылка для второго ПК: ${(sv.links && sv.links[0]) || location.origin}`; el.classList.remove('hidden'); }
     });
     AB.Sprites.init();
@@ -1457,22 +1556,35 @@
       if (!b.dataset.arm) { b.dataset.arm = 1; b.textContent = 'Точно остановить? Нажмите ещё раз'; setTimeout(() => { delete b.dataset.arm; if (!b.disabled) b.textContent = 'Остановить сервер'; }, 3000); return; }
       b.disabled = true; clearTimeout(App.roomsT);
       fetch('/stop', { cache: 'no-store' }).catch(() => { /* */ }).finally(() => {
-        b.textContent = 'Сервер остановлен. Запуск — значком «Avi-Bro сервер»';
+        b.textContent = 'Сервер остановлен. Запуск - значком "Avi-Bro сервер"';
         $('roomsList').innerHTML = '<span class="note">Сервер выключен.</span>';
         $('btnHost').disabled = true; $('btnUpdate').disabled = true;
       });
     });
     bind('btnHelp', () => show('help'));
     bind('btnSaves', showSaves);
-    bind('btnHost', () => chooseProf(startHost, 'coop'));
-    bind('btnJoin', () => { const code = $('code').value; if (code.replace(/\D/g, '').length < 3) { $('coopErr').textContent = 'Введите код комнаты'; return; } chooseProf(() => startJoin(code), 'coop', true); });
-    document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => { AB.Net.close(); App.lobbyGuest = null; show(b.dataset.back); })); // lobbyGuest: поздний ответ load не запустит игру из меню
-    bind('btnCopy', () => { const i = $('roomLink'); i.select(); try { navigator.clipboard.writeText(i.value); } catch (e) { document.execCommand('copy'); } $('btnCopy').textContent = 'Скопировано!'; setTimeout(() => $('btnCopy').textContent = 'Копировать', 1500); });
-    bind('btnSoloFromLobby', () => { AB.Net.close(); App.lobbyGuest = null; soloEntry(true); });
+    bind('btnHost', () => {
+      const b = $('btnHost');
+      if (App.netSave && App.netSave.key === AB.Save.keyNet() && !b.dataset.arm) { // новая игра займёт место сохранённой
+        b.dataset.arm = 1; b.textContent = `Стереть "День ${App.netSave.meta.day}" и начать заново?`;
+        setTimeout(() => { delete b.dataset.arm; b.textContent = 'Новая игра'; }, 4000); return;
+      }
+      chooseProf(() => startHost(null), 'coop');
+    });
+    bind('btnNetCont', () => {
+      const h = App.netSave; if (!h) return;
+      AB.Save.load(h.key).then(d => { if (AB.Save.ok(d)) startHost(d); else $('coopErr').textContent = 'Сохранение не загрузилось'; });
+    });
+    bind('btnCopy', () => copyLink($('btnCopy')));
+    bind('btnTagCopy', () => copyLink($('btnTagCopy')));
+    bind('btnTagClose', () => { App.netTagOff = true; });
+    bind('btnJoin', () => { const code = $('code').value; if (code.replace(/\D/g, '').length < 3) { $('coopErr').textContent = 'Введите код комнаты'; return; } startJoin(code); });
+    document.querySelectorAll('[data-back]').forEach(b => b.addEventListener('click', () => { AB.Net.close(); show(b.dataset.back); if (b.dataset.back === 'coop') setupCoopScreen(); }));
     bind('btnResume', togglePause);
     bind('btnPauseBuild', () => { togglePause(); toggleBuild(); });
     bind('btnPauseGear', () => { togglePause(); if (!App.showGear) toggleGear(); });
     setupGearUI();
+    setupPathsUI();
     bind('btnFull', () => App.goFull());
     bind('btnBuildClose', () => { if (App.showBuild) toggleBuild(); });
     bind('btnQuit', () => { saveGame(); endToMenu(); });
@@ -1488,9 +1600,9 @@
     const room = new URLSearchParams(location.search).get('room');
     if (room) {
       const b = $('btnInvite');
-      b.textContent = `Присоединиться к комнате ${room}`;
+      b.textContent = 'Войти в игру друга';
       b.classList.remove('hidden');
-      b.addEventListener('click', () => { AB.Sound.unlock(); $('code').value = room; chooseProf(() => startJoin(room), 'menu', true); b.classList.add('hidden'); });
+      b.addEventListener('click', () => { AB.Sound.unlock(); $('code').value = room; startJoin(room); b.classList.add('hidden'); });
       try { const u = new URL(location.href); u.searchParams.delete('room'); history.replaceState(null, '', u.pathname + (u.search || '')); } catch (e) { /* */ }
     }
     requestAnimationFrame(frame);

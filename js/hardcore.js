@@ -6,10 +6,10 @@
   H.rank = p => cfg().ranks.filter(n => p.xl >= n).length;
 
   // Урон от движения растёт вместе с оружием профессии.
-  function weaponDamage(G, p) {
+  const weaponDamage = H.weaponDamage = function (G, p) {
     const S = AB.Sim, a = p.ab.find(q => S.abDef(q.id).start);
     return S.abStats(G, p, S.abDef(a.id), a.lv).dmg * (1 + H.rank(p) * cfg().power);
-  }
+  };
 
   function dashStrike(G, p, x, y) {
     const C = cfg(), S = AB.Sim, gifts = p.gifts || [], { frost, spark } = C.paths;
@@ -21,14 +21,14 @@
       if (m.dying) continue;
       const d = AB.dist2(p.x, p.y, m.x, m.y);
       const cut = len > 1 && AB.inShape(line, m.x, m.y, m.r);
-      if (ice && !m.boss && (cut || d < frost.radius ** 2)) m.stunT = frost.stun;
-      if (cut) S.damageMonster(G, m, power * C.dashPower, { p, src: 'weapon', noProc: true, ang: line.a });
+      if (ice && !m.boss && (cut || d < frost.radius ** 2)) AB.Paths.freeze(G, m, frost.stun);
+      if (cut) S.damageMonster(G, m, power * C.dashPower, { p, src: 'weapon', noProc: true, ang: line.a, kb: 12 });
       if (storm && !m.dead && d < spark.range ** 2 && AB.losClear(G, p.x, p.y, m.x, m.y)) targets.push({ m, d });
     }
     if (ice) S.fx(G, { k: 'nova', id: 'p_shock', x: p.x, y: p.y, r: frost.radius });
     for (const { m } of targets.sort((a, b) => a.d - b.d).slice(0, spark.count)) {
       S.fx(G, { k: 'bolt', pts: [[p.x, p.y], [m.x, m.y]] });
-      S.damageMonster(G, m, power * spark.power, { p, src: 'weapon', noProc: true });
+      S.damageMonster(G, m, power * spark.power, { p, src: 'weapon', noProc: true, el: 'storm', bolt: 1 });
     }
   }
 
@@ -47,6 +47,7 @@
       dashStrike(G, p, x, y);
       return;
     }
+    if (cmd === 'spell') { AB.Paths.cast(G, p); return; }
     if (p.moveEnd > G.clock) return;
     const move = C.moves[p.prof], rank = H.rank(p), range = move.range + rank * C.rangeBonus;
     const targets = G.monsters.filter(m => !m.dead && !m.dying && AB.dist2(p.x, p.y, m.x, m.y) <= (range + m.r) ** 2);
@@ -54,25 +55,29 @@
     targets.sort((a, b) => dist(p, a) - dist(p, b));
     const first = targets.find(m => AB.losClear(G, p.x, p.y, m.x, m.y));
     if (!first) { S.msg(G, 'Подойди ближе к врагу', p.id, '#ffce88'); return; }
+    const PA = AB.Paths, M = C.build.mana;
+    if (!PA.spend(G, p, M.qCost)) return;
     const combo = p.comboEnd > G.clock;
-    const dmg = weaponDamage(G, p) * move.mult * (combo ? C.comboMult : 1);
+    const el = PA.element(p) || (p.prof === 'programmer' ? 'storm' : 'steel'); // приём окрашен главной стихией
+    const dmg = weaponDamage(G, p) * move.mult * PA.power(p) * (combo ? C.comboMult : 1);
     if (combo) {
       p.comboEnd = 0;
+      if (PA.mark(p, 'arcana', 1)) PA.gain(p, 15);
       S.fx(G, { k: 'combo', x: p.x, y: p.y });
       if ((p.gifts || []).includes('echo')) {
         const E = C.paths.echo;
-        G.tele.push({ id: G.nextId++, sh: 'c', x: first.x, y: first.y, r: E.radius, t: 0, dur: E.delay, dmg: dmg * E.power, fr: 1, pid: p.id });
+        G.tele.push({ id: G.nextId++, sh: 'c', x: first.x, y: first.y, r: E.radius, t: 0, dur: E.delay, dmg: dmg * E.power, fr: 1, pid: p.id, el });
       }
     }
     p.moveEnd = G.clock + move.cd;
-    const hit = (m, kb) => S.damageMonster(G, m, dmg, { p, src: 'weapon', kb, noProc: true });
+    const hit = (m, kb) => S.damageMonster(G, m, dmg, { p, src: 'weapon', kb, noProc: true, sp: 1, el, bolt: p.prof === 'programmer' });
     if (p.prof === 'hunter') {
       const cone = { sh: 'k', x: p.x, y: p.y, a: Math.atan2(first.y - p.y, first.x - p.x), len: range, w: move.arc };
       S.fx(G, { k: 'volley', ...cone });
       for (const m of targets) if (AB.inShape(cone, m.x, m.y, m.r) && AB.losClear(G, p.x, p.y, m.x, m.y)) { m.mark = move.mark; hit(m); }
     } else if (p.prof === 'engineer') {
       G.tele.push({ id: G.nextId++, sh: 'c', x: first.x + first.vx * move.fuse / 2, y: first.y + first.vy * move.fuse / 2,
-        r: move.radius + rank * C.rangeBonus, t: 0, dur: move.fuse, dmg, lk: 'grenade', fr: 1, pid: p.id });
+        r: move.radius + rank * C.rangeBonus, t: 0, dur: move.fuse, dmg, lk: 'grenade', fr: 1, pid: p.id, el, kb: 26 });
     } else if (p.prof === 'programmer') {
       const pts = [[p.x, p.y]], used = new Set();
       let m = first;

@@ -28,7 +28,7 @@
   };
   Save.cleanUid = (u) => (/^[a-z0-9]{12}$/.test(u || '') ? u : 'anon');
   Save.keySolo = () => 'solo-' + Save.uid();
-  Save.keyPair = (h, g) => 'pair-' + h + '-' + g;
+  Save.keyNet = () => 'pair-' + Save.uid() + '-net'; // сетевая игра одна на хозяина мира (старые ключи: pair-хост-гость)
 
   // ---------- упаковка ----------
   Save.pack = function (G, key) {

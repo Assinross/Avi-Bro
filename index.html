@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800&family=Press+Start+2P&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=hc5">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cpath d='M16 2 L28 26 H4 Z' fill='%232e6a3a'/%3E%3Crect x='14' y='24' width='4' height='6' fill='%236b4a2e'/%3E%3C/svg%3E">
 </head>
 <body>
@@ -26,7 +26,8 @@
       </label>
       <button id="btnInvite" class="btn gold hidden"></button>
       <button id="btnSolo" class="btn gold">Один игрок</button>
-      <button id="btnCoop" class="btn">Игра вдвоём</button>
+      <div id="menuRooms" class="rooms hidden"></div>
+      <button id="btnCoop" class="btn">Игра по сети</button>
       <button id="btnHelp" class="btn ghost">Как играть</button>
       <button id="btnSaves" class="btn ghost">Сохранения</button>
       <button id="btnCheckUpd" class="btn ghost">Проверить обновление</button>
@@ -59,68 +60,44 @@
   <!-- Выбор: создать / подключиться -->
   <div id="coop" class="screen hidden">
     <div class="card">
-      <h2>Игра вдвоём</h2>
-      <p class="note">Оба компьютера должны быть в одной сети Wi-Fi и открыть эту же страницу.</p>
+      <h2>Игра по сети</h2>
       <label class="field">Ваше имя
         <input id="name2" maxlength="12" placeholder="Игрок" autocomplete="off">
       </label>
-      <!-- игра открыта с нашего сервера: комнаты без кодов -->
-      <div id="lanBox" class="hidden">
-        <div class="lanlink">Ссылка для обоих компьютеров (всегда одна):<br><a id="lanLink" href="#"></a> <button id="btnLanCopy" class="btn small ghost">Копировать</button><div id="lanAlt" class="note"></div></div>
-      </div>
-      <!-- игра открыта из интернета: свой сервер в один клик -->
-      <div id="srvBox" class="srvbox hidden">
-        <div class="mchead">Свой сервер (надёжно, без интернета)</div>
-        <p class="note left">Один раз скачайте и запустите файл на компьютере, где будет сервер. Он сам скачает последнюю версию игры, запустит сервер и откроет игру. Потом в меню приложений («Пуск» на Windows) будет значок «Avi-Bro сервер» — запуск в один клик, обновление каждый раз.</p>
-        <div class="row wrap"><a class="btn small" href="start-server.sh" download>Скачать для Linux</a><a class="btn small" href="start-server.bat" download>Скачать для Windows</a></div>
-        <p class="note left">Linux: <code>bash ~/Загрузки/start-server.sh</code> · Windows: двойной клик по файлу.</p>
-        <label class="field">Адрес сервера
-          <div class="row"><input id="srvUrl" placeholder="http://имя-компьютера.local:8067" autocomplete="off"><button id="btnSrvGo" class="btn small gold">Открыть</button></div>
-        </label>
-        <div class="sep"><span>или через интернет</span></div>
-      </div>
-      <button id="btnHost" class="btn gold">Создать комнату</button>
+      <button id="btnNetCont" class="btn gold hidden">Продолжить</button>
+      <button id="btnHost" class="btn gold">Новая игра</button>
+      <p class="note">Игра начнётся сразу. Друг войдёт в любой момент.</p>
+      <div class="mchead">Подключиться к другу</div>
+      <!-- игра открыта с нашего сервера: игры друзей видны сами -->
       <div id="roomsBox" class="hidden">
-        <div class="mchead">Комнаты в сети</div>
         <div id="roomsList" class="rooms"><span class="note">Ищем…</span></div>
-        <button id="btnUpdate" class="btn ghost">Обновить игру до последней версии</button>
-        <button id="btnStop" class="btn ghost">Остановить сервер</button>
+        <div id="lanBox" class="lanlink">Друг открывает у себя:<br><a id="lanLink" href="#"></a> <button id="btnLanCopy" class="btn small ghost">Копировать</button><div id="lanAlt" class="note"></div></div>
       </div>
+      <!-- игра открыта из интернета: вход по коду -->
       <div id="codeBox">
-      <div class="sep"><span>или</span></div>
-      <label class="field">Код комнаты друга
         <div class="row">
-          <input id="code" maxlength="6" inputmode="numeric" placeholder="1234" autocomplete="off">
+          <input id="code" maxlength="6" inputmode="numeric" placeholder="Код друга" aria-label="Код друга" autocomplete="off">
           <button id="btnJoin" class="btn small">Войти</button>
         </div>
-      </label>
       </div>
       <div id="coopErr" class="msg"></div>
-      <div id="peerWarn" class="msg warn hidden">Сетевая библиотека не загрузилась — игра вдвоём недоступна. Проверьте интернет.</div>
-      <button class="btn ghost" data-back="menu">Назад</button>
-    </div>
-  </div>
-
-  <!-- Лобби хоста -->
-  <div id="lobby" class="screen hidden">
-    <div class="card">
-      <h2>Комната создана</h2>
-      <p class="note">Код комнаты:</p>
-      <div id="roomCode" class="code">····</div>
-      <label class="field">Или отправьте ссылку
-        <div class="row">
-          <input id="roomLink" readonly>
-          <button id="btnCopy" class="btn small">Копировать</button>
+      <div id="peerWarn" class="msg warn hidden">Сетевая библиотека не загрузилась - игра по сети недоступна. Проверьте интернет.</div>
+      <details class="srvmore">
+        <summary>Свой сервер</summary>
+        <div id="srvBox" class="srvbox hidden">
+          <p class="note left">Для игры дома без интернета. Скачайте и запустите файл на одном компьютере: он сам скачает игру, запустит сервер и откроет её. Дальше - значок "Avi-Bro сервер" в меню приложений.</p>
+          <div class="row wrap"><a class="btn small" href="start-server.sh" download>Скачать для Linux</a><a class="btn small" href="start-server.bat" download>Скачать для Windows</a></div>
+          <p class="note left">Linux: <code>bash ~/Загрузки/start-server.sh</code> · Windows: двойной клик по файлу.</p>
+          <label class="field">Адрес сервера
+            <div class="row"><input id="srvUrl" placeholder="http://имя-компьютера.local:8067" autocomplete="off"><button id="btnSrvGo" class="btn small gold">Открыть</button></div>
+          </label>
         </div>
-      </label>
-      <div class="status"><span class="spinner"></span><span id="lobbyStatus">Создаём комнату…</span></div>
-      <div id="lobbyChoice" class="hidden">
-        <p id="lobbyChoiceNote" class="note"></p>
-        <button id="btnLobbyCont" class="btn gold">Продолжить</button>
-        <button id="btnLobbyNew" class="btn">Новая игра</button>
-      </div>
-      <button id="btnSoloFromLobby" class="btn ghost">Играть одному</button>
-      <button class="btn ghost" data-back="coop">Отмена</button>
+        <div id="srvCtl" class="hidden">
+          <button id="btnUpdate" class="btn ghost">Обновить игру до последней версии</button>
+          <button id="btnStop" class="btn ghost">Остановить сервер</button>
+        </div>
+      </details>
+      <button class="btn ghost" data-back="menu">Назад</button>
     </div>
   </div>
 
@@ -158,6 +135,7 @@
           <h3>Цель</h3>
           <p><b>Сложность</b> выбирается перед игрой: <b>Аркада</b> (по умолчанию — герой крепче, сильнее и быстрее лечится), <b>Хардкор</b> или <b>Выживание</b>.</p>
           <p><b>Хардкор</b>. <kbd>Shift</kbd> - рывок сквозь врагов. Сразу жми <kbd>Q</kbd> для усиленного приёма. На телефоне нажми "Рывок" и кнопку профессии. Уйди из-под замаха и бей, пока у врага бирюзовое кольцо. Каждые 6 побед дают доски и топливо. Ночью иди к голубым фонарям за лечением.</p>
+          <p><kbd>Q</kbd> и заклинание <kbd>R</kbd> тратят ману. На 2 и 3 уровнях выбери стихию и манеру боя. <kbd>L</kbd> - экран развития: таланты, слияния и сброс у костра. Отбрасывай врагов в деревья и друг в друга - это больно.</p>
           <p>Продержитесь <b>99 ночей</b>. Днём исследуйте лес, рубите деревья и ищите сундуки в руинах. Ночью волки уходят, а лес наполняют нежить и тени: скелеты, зомби, лучники, личи — держитесь у костра, он жжёт нежить сильнее.</p>
           <h3 class="touchonly">На телефоне</h3>
           <ul class="touchonly">
@@ -339,11 +317,28 @@
     </div>
   </div>
 
+  <!-- Хост ждёт друга: игра уже идёт -->
+  <div id="netTag" class="nettag hidden"><span id="netTagText"></span><button id="btnTagCopy" class="btn small gold">Копировать ссылку</button><button id="btnTagClose" class="xmini" aria-label="Скрыть">✕</button></div>
+
+  <!-- Развитие (Хардкор) -->
+  <div id="paths" class="overlay hidden">
+    <div class="lvpanel pathpanel">
+      <button id="pathsClose" class="xbtn" aria-label="Закрыть">✕</button>
+      <div class="lvtitle small">Развитие</div>
+      <div id="pathsTop" class="pathtop"></div>
+      <div id="pathsGrid" class="pathgrid"></div>
+      <div class="mchead">Слияния <span id="fuseCount" class="note"></span></div>
+      <div id="pathsFuse" class="fusegrid"></div>
+      <div id="pathsFoot" class="pathfoot"></div>
+    </div>
+  </div>
+
   <!-- Пауза -->
   <div id="pause" class="screen hidden">
     <div class="card">
       <h2>Пауза</h2>
       <p id="pauseNote" class="note"></p>
+      <div id="pauseNet" class="lanlink hidden"><span id="pauseNetText"></span> <button id="btnCopy" class="btn small ghost">Копировать ссылку</button></div>
       <div class="settings">
         <div class="mchead">Настройки</div>
         <label class="opt"><input type="checkbox" id="optAutoPick"> <span>Автоподбор предметов <kbd class="kbdhint">F</kbd><br><small>Включён — предметы поднимаются сами. Монеты и опыт подбираются всегда.</small></span></label>
@@ -377,24 +372,25 @@
     if (!window.Peer) { var s = document.createElement('script'); s.src = 'https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js'; document.head.appendChild(s); }
   </script>
 
-  <script src="config.js?v=hc1"></script>
+  <script src="config.js?v=hc5"></script>
   <script src="arcade.js"></script>
   <script src="survival.js"></script>
   <script src="js/utils.js?v=hc1"></script>
   <script src="js/world.js"></script>
-  <script src="js/skills.js"></script>
+  <script src="js/skills.js?v=hc5"></script>
   <script src="js/survival.js"></script>
-  <script src="js/hardcore.js?v=hc2"></script>
-  <script src="js/sim.js?v=hc2"></script>
+  <script src="js/hardcore.js?v=hc5"></script>
+  <script src="js/paths.js?v=hc5"></script>
+  <script src="js/sim.js?v=hc5"></script>
   <script src="js/sprites.js?v=hc2"></script>
   <script src="js/mushrooms.js"></script>
   <script src="js/towns.js"></script>
   <script src="js/buildings.js?v=hc2"></script>
-  <script src="js/fx.js?v=hc2"></script>
-  <script src="js/forest-art.js?v=hc3"></script>
-  <script src="js/render.js?v=hc3"></script>
-  <script src="js/net.js"></script>
-  <script src="js/save.js"></script>
-  <script src="js/main.js?v=hc3"></script>
+  <script src="js/fx.js?v=hc5"></script>
+  <script src="js/forest-art.js?v=hc5"></script>
+  <script src="js/render.js?v=hc5"></script>
+  <script src="js/net.js?v=hc5"></script>
+  <script src="js/save.js?v=hc5"></script>
+  <script src="js/main.js?v=hc5"></script>
 </body>
 </html>
