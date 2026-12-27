@@ -168,6 +168,47 @@
   }
   B.parts = { planksV, planksH, roof, windowLit, door, stoneBase, chimney, post, barrel, crate, sack, lantern, WOOD, WOOD_OLD, WOOD_SHADE, SLATE, SHINGLE };
 
+  // На крышах лагеря - слуховые окна, стропила, мох и железные скобы.
+  function campRoof(ctx, rng, kitchen) {
+    const x = kitchen ? -12 : 12, y = kitchen ? -46 : -48;
+    const left = kitchen ? -52 : -50, right = kitchen ? 52 : 42;
+    const top = y - 36;
+    roof(ctx, [[left,y],[right,y],[right-6,top],[left+6,top]], rng,
+      ['#1b3859','#224871','#244166','#172d4a','#315885'], 7, 11);
+    for (const [a,b] of [[left,left+6],[right,right-6]]) {
+      line(ctx,a,y+2,b,top,6,O); line(ctx,a,y+2,b,top,3,WOOD.light);
+      line(ctx,a-1,y,b-1,top,1,WOOD.hi);
+      for (let i = 0; i < 3; i++) circ(ctx,a+(b-a)*i*.4,y-2-i*14,1,O);
+    }
+    box(ctx,left+3,top-3,right-left-6,5,WOOD.dark,1.3);
+    R(ctx,left+4,top-2,right-left-9,1,WOOD.hi);
+    for (let a = left+7; a < right; a += 16) {
+      box(ctx,a,top-3,3,5,'#40516a',.9);
+      box(ctx,a,y-1,4,5,WOOD.light,1);
+    }
+    chimney(ctx,kitchen ? 23 : -34,top-14,12,25,rng);
+    ctx.save(); ctx.translate(x,y);
+    polyO(ctx,[[-19,0],[-19,-19],[0,-36],[19,-19],[19,0]],WOOD.dark,2);
+    planksH(ctx,-17,-19,34,19,WOOD,rng,4);
+    for (const i of [-1,1]) {
+      line(ctx,0,-36,i*23,-17,7,O); line(ctx,0,-36,i*23,-17,4,WOOD.light);
+      line(ctx,0,-37,i*23,-18,1,WOOD.hi);
+      post(ctx,i*15-2,-18,4,19,WOOD);
+      line(ctx,i*10,-4,i*15,-11,2,WOOD.deep);
+    }
+    circ(ctx,0,-26,4,O); circ(ctx,0,-26,2.4,'#dd8435');
+    windowLit(ctx,-9,-18,18,14); box(ctx,-12,-3,24,3,WOOD.light,1);
+    for (let i = 0; i < 15; i++) {
+      const px = (i < 9 ? -16 : 17) + rng()*6, py = -4 + rng()*11;
+      ell(ctx,px,py,2.6,2.1,'#19251b'); ell(ctx,px,py-1,2.3,1.6,i%2 ? '#4f692f' : '#87913f');
+    }
+    ctx.restore();
+    for (let i = 0; i < 2; i++) {
+      const px = i ? right-7 : left+7;
+      line(ctx,px,y,px,y+8,1.3,O); lantern(ctx,px,y+10);
+    }
+  }
+
   /* ============================ КЭШ ============================ */
   // w, h — размер спрайта (логические пиксели), ax, ay — точка привязки (земля под центром здания)
   function make(key, w, h, ax, ay, fn) {
@@ -177,12 +218,13 @@
     return { c, ax, ay, w, h };
   }
   B.get = function (key) {
-    const id = AB.Hardcore.on() && (key === 'mill' || key === 'kitchen') ? key + 'Camp' : key;
+    const id = AB.Hardcore.on() && (key === 'mill' || key === 'kitchen' || key === 'tent') ? key + 'Camp' : key;
     if (cache[id]) return cache[id];
     const d = DEFS[key.replace(/\d+$/, '')];
     if (!d) return null;
     const lv = +(key.match(/\d+$/) || [1])[0];
-    return (cache[id] = make(key, d[0], d[1], d[2], d[3], (ctx, rng) => d[4](ctx, rng, lv)));
+    const pad = id === key ? 0 : 20;
+    return (cache[id] = make(key, d[0] + pad, d[1] + pad, d[2] + pad / 2, d[3] + pad, (ctx, rng) => d[4](ctx, rng, lv)));
   };
   B.draw = function (ctx, key, x, y, alpha) {
     const s = B.get(key); if (!s) return;
@@ -221,6 +263,38 @@
         const x = rng() * 30 - 17, y = 2 + rng() * 3;
         line(ctx, x, y, x + rng() * 5 - 2, y - 2 - rng() * 6, 2, i % 2 ? '#82943f' : '#3a572c');
       }
+    }],
+    // Стол с чертежом и набором инструментов.
+    bench: [106, 84, 53, 70, (ctx, rng) => {
+      ell(ctx,0,1,46,9,'#17101b77');
+      for (const i of [-29,23]) {
+        post(ctx,i,-50,6,54,WOOD);
+        box(ctx,i-1,-9,8,7,'#46526a',1);
+      }
+      planksH(ctx,-33,-48,66,21,WOOD_SHADE,rng,5);
+      box(ctx,-36,-52,72,5,WOOD.light,1.4);
+      R(ctx,-34,-51,67,1,WOOD.hi);
+      for (const i of [-23,-14,15,23]) {
+        line(ctx,i,-41,i-2,-29,4,O); line(ctx,i,-41,i-2,-29,2,'#ac6b38');
+        box(ctx,i-3,-43,6,4,'#8497aa',1);
+        R(ctx,i-3,-43,5,1,'#d1dddf');
+      }
+      planksH(ctx,-35,-26,70,15,WOOD,rng,5);
+      box(ctx,-35,-12,70,5,WOOD.dark,1);
+      box(ctx,-11,-42,21,20,'#142d50',1.8);
+      R(ctx,-9,-40,17,16,'#1674ad');
+      for (let i = 0; i < 4; i++) {
+        R(ctx,-8+i*4,-40,.5,16,'#82c4eb'); R(ctx,-9,-39+i*4,17,.5,'#82c4eb');
+      }
+      line(ctx,-7,-32,-1,-38,1.5,'white'); line(ctx,-1,-38,6,-32,1.5,'white');
+      box(ctx,-5,-19,15,6,'#283348',1); R(ctx,-3,-18,9,1,'#8de6ff');
+      barrel(ctx,36,3,.94); crate(ctx,-46,-14,18,17); sack(ctx,-18,5);
+      for (let i = 0; i < 3; i++) {
+        const x = 12+i*4;
+        box(ctx,x,-23-i*2,4,9+i*2,'#35648b',.8);
+        R(ctx,x+1,-22-i*2,2,3,'#9bffff');
+      }
+      lantern(ctx,-30,-38);
     }],
     // Знамя лагеря и поленница у выхода.
     pennant: [76, 80, 38, 70, (ctx, rng) => {
@@ -417,7 +491,8 @@
       circ(ctx, 28, -42, 4, O); circ(ctx, 28, -42, 3.1, '#4a4f55'); line(ctx, 28, -46, 28, -52, 1.6, O);
       post(ctx, -46, -48, 5, 50, WOOD); post(ctx, 41, -48, 5, 50, WOOD);
       // крыша-навес из деревянной черепицы
-      roof(ctx, [[-52, -46], [52, -46], [46, -80], [-46, -80]], rng, AB.Hardcore.on() ? SLATE : SHINGLE, 5, 6);
+      if (AB.Hardcore.on()) campRoof(ctx, rng, true);
+      else roof(ctx, [[-52, -46], [52, -46], [46, -80], [-46, -80]], rng, SHINGLE, 5, 6);
       R(ctx, -52, -47.5, 104, 3.2, WOOD.dark); R(ctx, -52, -47.5, 104, 1, WOOD.hi);
       // связки колбас и трав
       for (let i = 0; i < 3; i++) { const x = -10 + i * 5; line(ctx, x, -45, x, -38, 0.8, '#3a2a1a'); ell(ctx, x, -35, 1.8, 3.5, O); ell(ctx, x, -35, 1.2, 2.8, '#9a3a2a'); }
@@ -450,15 +525,21 @@
       ctx.restore();
       line(ctx, 10, -54, 18, -36, 2.4, O); line(ctx, 10, -54, 18, -36, 1.4, WOOD.light); polyO(ctx, [[8, -54], [14, -56], [15, -50], [10, -49]], '#b8c0c8', 1);
       post(ctx, -44, -50, 5, 52, WOOD); post(ctx, 32, -50, 5, 52, WOOD);
-      roof(ctx, [[-50, -48], [42, -48], [36, -84], [-44, -84]], rng, AB.Hardcore.on() ? SLATE : SHINGLE, 5, 6);
+      if (AB.Hardcore.on()) campRoof(ctx, rng, false);
+      else roof(ctx, [[-50, -48], [42, -48], [36, -84], [-44, -84]], rng, SHINGLE, 5, 6);
       R(ctx, -50, -49.5, 92, 3.2, WOOD.dark); R(ctx, -50, -49.5, 92, 1, WOOD.hi);
       if (AB.Hardcore.on()) {
         windowLit(ctx, -30, -37, 15, 13); lantern(ctx, 30, -41);
         crate(ctx, -39, -10, 15, 12); sack(ctx, 24, 4);
-        for (const x of [-40, 27]) box(ctx, x, -83, 3, 36, WOOD.dark, 0.8);
+        barrel(ctx, -49, 5, .95);
+        for (const i of [-1, 1]) {
+          line(ctx,-28,-20,-28+i*10,-34,3,O); line(ctx,-28,-20,-28+i*10,-34,1.5,WOOD.light);
+        }
       }
       // табличка «пила»
-      box(ctx, -12, -60, 22, 8, WOOD.light, 1); ctx.fillStyle = '#3a2412'; ctx.font = 'bold 6px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('ДОСКИ', -1, -55.6);
+      ctx.save();
+      if (AB.Hardcore.on()) ctx.translate(-21, -6);
+      box(ctx, -12, -60, 22, 8, WOOD.light, 1); ctx.fillStyle = '#3a2412'; ctx.font = 'bold 6px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('ДОСКИ', -1, -55.6); ctx.restore();
       // пильный стол (пила — живая)
       box(ctx, -16, -12, 34, 5, WOOD.light, 1.2); R(ctx, -16, -12, 34, 1.2, WOOD.hi);
       R(ctx, -14, -7, 3, 12, WOOD.deep); R(ctx, 13, -7, 3, 12, WOOD.deep);
@@ -577,6 +658,20 @@
     // Палатка у костра
     tent: [84, 64, 42, 54, (ctx, rng) => {
       ell(ctx, 0, 2, 36, 7, 'rgba(0,0,0,0.3)');
+      if (AB.Hardcore.on()) {
+        polyO(ctx,[[-35,0],[-9,-45],[15,-53],[40,-8],[23,1]],'#2a4b51',2);
+        for (let i = 1; i < 5; i++) line(ctx,-9+i*5,-45-i*1.6,19+i*4,-i*1.5,1.2,'#638081');
+        polyO(ctx,[[-35,0],[-9,-45],[20,0]],'#c68143',2);
+        polyO(ctx,[[-24,0],[-9,-35],[9,0]],'#42242a',1.6);
+        for (const i of [-1,1]) {
+          line(ctx,-9,-43,-9+i*36,2,1.3,'#ffdea2');
+          post(ctx,-10+i*36,-4,3,8,WOOD);
+        }
+        line(ctx,-9,-58,-9,-40,3,O);
+        polyO(ctx,[[-9,-59],[7,-56],[3,-53],[5,-49],[-9,-51]],'#c84627',1);
+        crate(ctx,13,-13,15,15); sack(ctx,33,3); lantern(ctx,17,-20);
+        return;
+      }
       // растяжки
       line(ctx, -30, -2, -40, 4, 1, '#c8b088'); line(ctx, 30, -2, 40, 4, 1, '#c8b088');
       box(ctx, -41, 3, 2, 3, WOOD.dark, 0.8); box(ctx, 39, 3, 2, 3, WOOD.dark, 0.8);

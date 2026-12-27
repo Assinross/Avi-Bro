@@ -123,7 +123,8 @@
   function showDiff() {
     document.querySelectorAll('#diffBox .diff').forEach(b => b.classList.toggle('gold', b.dataset.diff === App.diff));
     const d = AB.DIFFS[App.diff]; $('diffDesc').textContent = d ? d.desc : '';
-    $('profCards').querySelectorAll('.pmove').forEach(el => el.hidden = App.diff !== 'hardcore');
+    $('profCards').querySelectorAll('.pmove, .pico canvas').forEach(el => el.hidden = App.diff !== 'hardcore');
+    $('profCards').querySelectorAll('.pico span').forEach(el => el.hidden = App.diff === 'hardcore');
     const sr = $('survRecord'); if (sr) sr.textContent = App.diff === 'survival' && AB.Survival ? AB.Survival.recordLabel() : '';
   }
   function chooseProf(next, back, guest) {
@@ -138,10 +139,19 @@
       const el = document.createElement('div');
       el.className = 'prof';
       el.style.borderColor = pd.color;
-      el.innerHTML = `<div class="pico" style="border-color:${pd.color};color:${pd.color}">${pd.icon}</div>
+      el.innerHTML = `<div class="pico" style="border-color:${pd.color};color:${pd.color}"><span>${pd.icon}</span></div>
         <div class="pname" style="color:${pd.color}">${pd.name}</div><div class="pdesc">${pd.desc}</div>
         <div class="pmove pstats" style="color:${pd.color}" ${guest || App.diff !== 'hardcore' ? 'hidden' : ''}><b>${move.name} · ${move.cd} с</b><br>${move.desc}</div>
         <div class="pstats">${lines.join('<br>')}</div>`;
+      if (!guest) {
+        const icon = el.querySelector('.pico'), face = AB.canvas(96, 96), g = face.getContext('2d');
+        g.scale(3, 3);
+        AB.ForestArt.head(g, { prof: key }, AB.Render.outfitOf({ prof: key }), 16, 17, false, 1);
+        face.style.width = '100%';
+        face.hidden = App.diff !== 'hardcore';
+        icon.firstElementChild.hidden = !face.hidden;
+        icon.appendChild(face);
+      }
       el.addEventListener('click', () => { AB.Sound.play('click', 1); App.prof = key; try { localStorage.setItem('avibro-prof', key); } catch (e) { /* */ } next(); });
       box.appendChild(el);
     }

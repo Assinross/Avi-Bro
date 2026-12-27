@@ -105,7 +105,7 @@
         burst(ev.x, ev.y, 26, ['#8ff5ff', '#fff3b5'], 155, { type: 'spark', g: 0 });
         Sound.play('chest', near); break;
       case 'dash':
-        FX.add({ t: 'beam', x: ev.x, y: ev.y - 8, x2: ev.tx, y2: ev.ty - 8, z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: 0.18, w: 6, c0: '#36adab88' });
+        FX.add({ t: 'beam', dash: true, x: ev.x, y: ev.y - 8, x2: ev.tx, y2: ev.ty - 8, z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: 0.18, w: 6, c0: '#36adab88' });
         for (let i = 0; i <= 8; i++) burst(AB.lerp(ev.x, ev.tx, i / 8), AB.lerp(ev.y, ev.ty, i / 8), 2, ['#a1f7ed', '#ffffff', '#72c7ff'], 45, { type: 'spark', life: 0.26, g: 0 });
         Sound.play('miss', near); break;
       case 'claw':
@@ -129,7 +129,7 @@
           FX.lightF = Math.max(FX.lightF || 0, 0.3 + near * 0.5); FX.shake = Math.min(14, FX.shake + 8 * near);
           Sound.play('laser', Math.max(0.4, near)); break;
         }
-        FX.add({ t: 'strike', x: ev.x, y: ev.y, z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: 0.4, sh: ev.sh, r: ev.r, a: ev.a, len: ev.len, w: ev.w, fr: ev.fr });
+        FX.add({ t: 'strike', x: ev.x, y: ev.y, z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: 0.4, sh: ev.sh, r: ev.r, a: ev.a, len: ev.len, w: ev.w, fr: ev.fr, lk: ev.lk });
         burst(ev.x, ev.y, 14, ev.fr ? ['#ffd24a', '#ff8a2a'] : ['#8a7a60', '#5e5040', '#c0a080'], 220);
         FX.shake = Math.min(14, FX.shake + (near > 0.6 ? 7 : 2)); Sound.play('boom', near); break;
       case 'miss': FX.text(ev.x, ev.y - 18, 'Мимо', '#c8d0c4'); Sound.play('miss', near * 0.6); break; // цель сместилась - удар прошёл мимо

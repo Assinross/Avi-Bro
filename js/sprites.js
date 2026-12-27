@@ -591,10 +591,12 @@
     return { c, ox: bx * K, oy: by * K, k: K };
   }
 
-  // Силуэт сохраняем по альфа-каналу дерева. Отдельная текстура для Хардкора.
+  // Отдельные кроны для Хардкора. В особых биомах сохраняем силуэт исходного дерева.
   const forest = [], icons = {};
   S.forestTree = function (v) {
     if (forest[v]) return forest[v];
+    if (v < 3 || v === 12 || v === 13) return (forest[v] = AB.ForestArt.oak(v));
+    if (v < 6 || v >= 14) return (forest[v] = AB.ForestArt.pine(v));
     const src = S.trees[v];
     if (!src) return null;
     const c = AB.canvas(src.c.width, src.c.height), ctx = c.getContext('2d'), r = AB.rng(518 + v);

@@ -72,7 +72,7 @@
       for (const m of targets) if (AB.inShape(cone, m.x, m.y, m.r) && AB.losClear(G, p.x, p.y, m.x, m.y)) { m.mark = move.mark; hit(m); }
     } else if (p.prof === 'engineer') {
       G.tele.push({ id: G.nextId++, sh: 'c', x: first.x + first.vx * move.fuse / 2, y: first.y + first.vy * move.fuse / 2,
-        r: move.radius + rank * C.rangeBonus, t: 0, dur: move.fuse, dmg, fr: 1, pid: p.id });
+        r: move.radius + rank * C.rangeBonus, t: 0, dur: move.fuse, dmg, lk: 'grenade', fr: 1, pid: p.id });
     } else if (p.prof === 'programmer') {
       const pts = [[p.x, p.y]], used = new Set();
       let m = first;

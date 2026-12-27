@@ -22,11 +22,15 @@
     R.w = window.innerWidth; R.h = window.innerHeight;
     R.cv.width = Math.floor(R.w * dpr); R.cv.height = Math.floor(R.h * dpr);
     R.cv.style.width = R.w + 'px'; R.cv.style.height = R.h + 'px';
-    const fs = R.lowQ ? 4 : 3;
-    R.fogC.width = R.darkC.width = Math.ceil(R.w / fs); R.fogC.height = R.darkC.height = Math.ceil(R.h / fs);
+    resizeLightLayers();
   };
+  function resizeLightLayers() {
+    const fs = R.lowQ ? 4 : AB.Hardcore.on() ? 2 : 3;
+    R.fogC.width = R.darkC.width = Math.ceil(R.w / fs); R.fogC.height = R.darkC.height = Math.ceil(R.h / fs);
+  }
 
   R.setWorld = function (W) {
+    resizeLightLayers();
     worldRef = W; chunks = new Map(); bakeQueue = []; stale = []; lastView = null;
     const n = Math.ceil(W.size / CHUNK);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) bakeQueue.push([x, y]);
@@ -52,7 +56,7 @@
     const cells = CHUNK / 4;
     const small = AB.canvas(cells, cells), sctx = small.getContext('2d');
     const img = sctx.createImageData(cells, cells), d = img.data;
-    const seed = W.seed;
+    const seed = W.seed, hc = AB.Hardcore.on(), radius = C().CAMP_RADIUS_TILES * W.T;
     for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) {
       const wx = cx * CHUNK + i * 4 + 2, wy = cy * CHUNK + j * 4 + 2;
       const jx = (AB.noise(wx / 23, wy / 23, seed + 3) - 0.5) * 26, jy = (AB.noise(wx / 23, wy / 23, seed + 4) - 0.5) * 26;
@@ -82,7 +86,13 @@
         if (bb) c = AB.mix(c, biomeGround(bb, wx, wy, seed, n1, h), W.bmix[bti]);
         if (g === AB.G_CAMP || g === AB.G_PATH) {
           const dn = AB.noise(wx / 18, wy / 18, seed + 5);
-          c = AB.mix(COL.dirt, COL.dirtL, dn);
+          if (hc) {
+            const moss = AB.clamp((n1 + dn * .36 + h * .19 - .72) * 3.4, 0, 1);
+            const dirt = AB.mix(AB.mix([107, 71, 48], [184, 141, 83], dn), [79, 95, 44], moss * .85);
+            const edge = g === AB.G_CAMP ? Math.hypot(wx - W.camp.x, wy - W.camp.y) - radius : Infinity;
+            const blend = Math.abs(edge) < 70 ? AB.clamp((-edge - 9 + 32*(dn-.5) + 10*(h-.5)) / 54, 0, 1) : 1;
+            c = AB.mix(c, dirt, blend);
+          } else c = AB.mix(COL.dirt, COL.dirtL, dn);
           if (h < 0.05) c = AB.mix(c, [150, 130, 100], 0.5);
         } else if (g === AB.G_SITE && W.skind && W.skind[Math.floor(wy / W.T) * W.N + Math.floor(wx / W.T)] > 1) {
           c = siteGround(W.skind[Math.floor(wy / W.T) * W.N + Math.floor(wx / W.T)], wx, wy, seed, h, c);
@@ -105,7 +115,7 @@
     }
     sctx.putImageData(img, 0, 0);
     const cv = AB.canvas(CHUNK, CHUNK), ctx = cv.getContext('2d');
-    ctx.imageSmoothingEnabled = false;
+    ctx.imageSmoothingEnabled = hc;
     ctx.drawImage(small, 0, 0, CHUNK, CHUNK);
     // детали
     const T = W.T, TPC = CHUNK / T, t0x = cx * TPC, t0y = cy * TPC;
@@ -115,11 +125,18 @@
       const lx = (tx - t0x) * T, ly = (ty - t0y) * T;
       const r = AB.rng(tx * 7919 + ty * 104729 + seed);
       const tbi = ty * W.N + tx;
-      if (AB.Hardcore.on() && (g === AB.G_CAMP || g === AB.G_PATH || g === AB.G_GRASS)) {
+      if (hc && (g === AB.G_CAMP || g === AB.G_PATH || g === AB.G_GRASS)) {
         // Отдельное зерно у подлеска, чтобы не сдвигать детали исходного мира.
         const rand = AB.rng(tbi * 3191 + seed);
         const x = lx + 6 + rand() * (T - 12), y = ly + 8 + rand() * (T - 14);
-        if (g === AB.G_GRASS && rand() < 0.32) {
+        if (g === AB.G_CAMP || g === AB.G_PATH) AB.ForestArt.litter(ctx, lx + T/2, ly + T/2, rand()*13 | 0);
+        if (rand() < (g === AB.G_CAMP ? .15 : g === AB.G_GRASS ? .09 : .025)) {
+          ctx.save(); ctx.translate(lx + 12 + rand()*8, ly + 14 + rand()*5);
+          const size = .48 + rand()*.52;
+          ctx.scale(size,size); ctx.rotate(rand()*.7-.35);
+          AB.ForestArt.grass(ctx, 0, 0, rand() * 6 | 0);
+          ctx.restore();
+        } else if (g === AB.G_GRASS && rand() < 0.32) {
           S().ell(ctx, x, y, 9, 3, 'rgba(14,32,28,0.38)');
           for (let i = -3; i <= 3; i++) {
             ctx.save(); ctx.translate(x, y); ctx.rotate(i * 0.41);
@@ -195,6 +212,7 @@
       ctx.fillStyle = '#41373365'; ctx.fillRect(px + r() * (w - 4), py + h - 3, 3, 1);
       if (r() < 0.5) S().ell(ctx, px, py + h, 3, 1.4, '#586232');
     };
+    ctx.globalAlpha = .66;
     for (let i = 0; i < 4; i++) {
       ctx.rotate(Math.PI / 2);
       for (let j = 0; j < 9; j++) {
@@ -204,7 +222,7 @@
     }
     for (const n of [24, 30]) for (let i = 0; i < n; i++) {
       ctx.save(); ctx.rotate((i + (n === 24 ? 0 : 0.5)) * TAU / n);
-      stone(-6, n === 24 ? 45 : 57, 12, 9); ctx.restore();
+      if (r() > .31) stone(-6, (n === 24 ? 42 : 55) + r() * 5, 7 + r() * 5, 5 + r() * 4); ctx.restore();
     }
     ctx.restore();
   }
@@ -399,8 +417,10 @@
   // Портрет героя для окна снаряжения
   R.drawHero = function (cv, p) {
     const ctx = cv.getContext('2d'); ctx.clearRect(0, 0, cv.width, cv.height);
-    const k = cv.width / 42;
-    ctx.save(); ctx.scale(k / (C().PLAYER_SCALE || 1), k / (C().PLAYER_SCALE || 1));
+    const k = cv.width / (AB.Hardcore.on() ? 48 : 42);
+    ctx.save();
+    if (AB.Hardcore.on()) ctx.translate(k * 3, 0);
+    ctx.scale(k / (C().PLAYER_SCALE || 1), k / (C().PLAYER_SCALE || 1));
     const K = C().PLAYER_SCALE || 1;
     drawPlayer(ctx, Object.assign({}, p, { x: 21 * K, y: 38 * K, a: Math.PI / 2, moving: false, sw: 0, hurt: 0, dead: false, sh: 0, slowT: 0, _noTag: true }), R.time || 0);
     ctx.restore();
@@ -429,7 +449,7 @@
     return (iconCache[key] = cv.toDataURL());
   };
   function drawPlayer(ctx, p, t) {
-    const L = gearLook(p), o = L.o, K = C().PLAYER_SCALE || 1;
+    const L = gearLook(p), o = L.o, K = AB.Hardcore.on() && !p._noTag ? 1.13 : C().PLAYER_SCALE || 1;
     const x = p.x, y = p.y, a = p.a || 0;
     const ph = p._walk || 0, mv = p.moving && !p.dead;
     const bob = mv ? Math.abs(Math.sin(ph)) * 1.6 : Math.sin(t * 2) * 0.4;
@@ -506,23 +526,33 @@
       if (detail && L.handsId === 'bracer') { ctx.strokeStyle = '#d0d8e0'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.arc(hx2, hy2, 3.3, 0, TAU); ctx.stroke(); } // металлический щиток
       if (detail && L.trims[2]) { ctx.strokeStyle = L.trims[2]; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.arc(hx2, hy2, 4.1, 0, TAU); ctx.stroke(); }
     };
-    const drawWeaponHand = () => { ctx.save(); ctx.translate(hx, hy); ctx.rotate(wa); if (p.sk === 'pick' && p.sw > 0) drawPickaxe(ctx); else drawAxe(ctx); ctx.restore(); hand(hx, hy); };
+    const drawWeaponHand = () => {
+      ctx.save(); ctx.translate(hx, hy); ctx.rotate(wa);
+      if (AB.Hardcore.on() && !swinging) AB.ForestArt.weapon(ctx, p.prof);
+      else if (p.sk === 'pick' && swinging) drawPickaxe(ctx);
+      else drawAxe(ctx);
+      ctx.restore(); hand(hx, hy);
+    };
     const lhx = x + Math.cos(wa - 0.9) * 9, lhy = by + Math.sin(wa - 0.9) * 6;
     if (facingUp) drawWeaponHand();
     hand(lhx, lhy);
     // голова
     const hy2 = by - 11;
-    S().circle(ctx, x, hy2, 8.6, O);
-    const gs = ctx.createRadialGradient(x - 2.5, hy2 - 3, 1, x, hy2, 8); gs.addColorStop(0, o.skin); gs.addColorStop(1, shade(o.skin, 0.82));
-    S().circle(ctx, x, hy2, 7.5, gs);
-    if (!facingUp) {
-      const ex = Math.cos(a) * 2.5, ey = Math.max(0, Math.sin(a)) * 1.5;
-      ctx.fillStyle = '#1a120c';
-      ctx.fillRect(Math.round(x - 3 + ex), Math.round(hy2 + ey), 2, 2.5); ctx.fillRect(Math.round(x + 1.5 + ex), Math.round(hy2 + ey), 2, 2.5);
-      ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(x - 3 + ex), Math.round(hy2 + ey), 1, 1); ctx.fillRect(Math.round(x + 1.5 + ex), Math.round(hy2 + ey), 1, 1);
-      ctx.fillStyle = 'rgba(220,120,110,0.5)'; ctx.fillRect(Math.round(x - 5 + ex), Math.round(hy2 + 3 + ey), 2, 1); ctx.fillRect(Math.round(x + 3.5 + ex), Math.round(hy2 + 3 + ey), 2, 1);
+    if (AB.Hardcore.on() && !p.eq?.head) {
+      AB.ForestArt.head(ctx, p, o, x, hy2, facingUp, t);
+    } else {
+      S().circle(ctx, x, hy2, 8.6, O);
+      const gs = ctx.createRadialGradient(x - 2.5, hy2 - 3, 1, x, hy2, 8); gs.addColorStop(0, o.skin); gs.addColorStop(1, shade(o.skin, 0.82));
+      S().circle(ctx, x, hy2, 7.5, gs);
+      if (!facingUp) {
+        const ex = Math.cos(a) * 2.5, ey = Math.max(0, Math.sin(a)) * 1.5;
+        ctx.fillStyle = '#1a120c';
+        ctx.fillRect(Math.round(x - 3 + ex), Math.round(hy2 + ey), 2, 2.5); ctx.fillRect(Math.round(x + 1.5 + ex), Math.round(hy2 + ey), 2, 2.5);
+        ctx.fillStyle = '#fff'; ctx.fillRect(Math.round(x - 3 + ex), Math.round(hy2 + ey), 1, 1); ctx.fillRect(Math.round(x + 1.5 + ex), Math.round(hy2 + ey), 1, 1);
+        ctx.fillStyle = 'rgba(220,120,110,0.5)'; ctx.fillRect(Math.round(x - 5 + ex), Math.round(hy2 + 3 + ey), 2, 1); ctx.fillRect(Math.round(x + 3.5 + ex), Math.round(hy2 + 3 + ey), 2, 1);
+      }
+      drawHeadwear(ctx, L, x, hy2, a, facingUp, t);
     }
-    drawHeadwear(ctx, L, x, hy2, a, facingUp, t);
     if (detail && L.trims[0] && !facingUp) { S().circle(ctx, x + Math.cos(a) * 2, hy2 - 5.5, 1.7, O); S().circle(ctx, x + Math.cos(a) * 2, hy2 - 5.5, 1.1, L.trims[0]); } // камешек редкости
     if (facingUp) drawPack(); else drawWeaponHand();
     if (detail && L.legend && !p.dead) { // искры легендарных вещей
@@ -661,7 +691,9 @@
       ctx.beginPath(); ctx.ellipse(x, y + 6 * sc, 15 * sc, 6 * sc, 0, 0, TAU); ctx.stroke();
     }
     const O = '#0c0806';
-    if (m.type === 'wolf' || m.type === 'alpha' || m.type === 'bonewolf') {
+    if (AB.Hardcore.on() && !m._inner && AB.ForestArt.monster(ctx, m, x, y, ph, t, hurt)) {
+      if (m.wu > 0) AB.ForestArt.glow(ctx, 4, -12, 14);
+    } else if (m.type === 'wolf' || m.type === 'alpha' || m.type === 'bonewolf') {
       const alpha = m.type === 'alpha', bone = m.type === 'bonewolf';
       const P = m._pal || (bone ? BONE_PAL : null);
       const fur = hurt ? '#ffffff' : P ? P.fur : alpha ? '#3a3a44' : '#6b6259', furL = P ? P.furL : alpha ? '#5a5a68' : '#8d837a', furD = P ? P.furD : alpha ? '#22222a' : '#4a4038';
@@ -1414,6 +1446,7 @@
     ctx.strokeStyle = `rgba(${col},0.85)`; ctx.lineWidth = 2.5; ctx.setLineDash([10, 6]); ctx.lineDashOffset = -time * 30; ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = `rgba(${col},${0.25 + prog * 0.3})`;
     shapePath(ctx, t, Math.max(0.02, prog)); ctx.fill();
+    if (AB.Hardcore.on() && t.lk === 'grenade' && t.r > 4) AB.ForestArt.fuse(ctx, t, prog);
     ctx.restore();
   }
 
@@ -1688,6 +1721,7 @@
       const total = Object.values(rd).reduce((a, b) => a + b, 0);
       ctx.font = 'bold 10px "Nunito", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff2c0'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.strokeText(`готово ×${total}`, tx, ty - 30); ctx.fillText(`готово ×${total}`, tx, ty - 30);
     }
+    if (AB.Hardcore.on() && !K.slots?.length) return label(ctx, 'Кухня · ' + (K.lvl || 1), x, y + 18, '#ffc46b');
     label(ctx, `Кухня ур.${K.lvl || 1} · готовит ${K.slots ? K.slots.length : 0}/${K.lvl || 1}`, x, y + 18, '#ffc46b');
   }
   // Лесопилка: навес, пильный стол с дисковой пилой, куча бревен и стопка досок
@@ -1731,6 +1765,7 @@
       }
       ctx.fillStyle = '#ffd24a'; ctx.fillRect(x + 42, y - 12, 24, 2);
     }
+    if (AB.Hardcore.on() && !sw.length && !Mo.logs && !Mo.hides) return label(ctx, 'Лесопилка · ' + (Mo.lvl || 1), x + 24, y + 18, '#e0c08a');
     label(ctx, `Лесопилка ур.${Mo.lvl || 1} · пилит ${sw.length}/${AB.Sim.millLines(Mo)} · очередь ${Mo.logs || 0}/${C().MILL.queueMax}${(Mo.hides || 0) > 0 ? ` · шкуры ${Mo.hides}` : ''}`, x, y + 22, '#e0c08a');
   }
   const S_ell = (c, x, y, rx, ry, col) => S().ell(c, x, y, rx, ry, col);
@@ -1852,15 +1887,13 @@
       ctx.fillStyle = gg; ctx.fillRect(x - 36 * k, y - 44 * k, 72 * k, 72 * k); ctx.restore();
       S().ell(ctx, x, y, 10 * big, 5 * big, '#ff7a1a');
       if (AB.Hardcore.on() && f.main) {
-        for (let i = -3; i <= 3; i++) {
-          const a = i * 7 + t * 7, dx = x + i * 4 * k, h = (32 - Math.abs(i) * 5 + Math.sin(a) * 5) * k;
-          ctx.beginPath(); ctx.moveTo(dx - 6, y);
-          ctx.bezierCurveTo(dx - 11, y - h * 0.6, dx + 6, y - h * 0.6, dx + 5 * Math.sin(a), y - h);
-          ctx.quadraticCurveTo(dx + 13, y - h * 0.25, dx + 4, y);
-          ctx.fillStyle = i % 2 ? '#f25213' : '#ff961a'; ctx.fill();
+        for (let i = 0; i < 10; i++) {
+          const age = (i * .618 + t * (.65 + i % 3 * .18)) % 1;
+          const sx = x + (Math.sin(t * 3 + i) * 9 + age * 5) * k;
+          S().ell(ctx, sx, y - (16 + age * 35) * k, 1.2 - age, (2.4 - age) * k, i % 2 ? '#ffac35' : '#fff2a1', .4);
         }
-      }
-      for (let i = 0; i < 3; i++) {
+        AB.ForestArt.flame(ctx, x, y, k, t);
+      } else for (let i = 0; i < 3; i++) {
         const fl = Math.sin(t * (9 + i * 3) + i * 2) * 0.12 + 1;
         const h = (26 - i * 7) * k * fl, w = (11 - i * 3) * k;
         const col = ['#e8401a', '#ff9a1a', '#ffe36a'][i];
@@ -1965,7 +1998,8 @@
   function drawDecor(ctx, d, t) {
     const sp = S();
     if (d.kind === 'hunt' || d.kind === 'pennant') {
-      Bd().draw(ctx, d.kind, d.x, d.y);
+      const bench = d.kind === 'pennant' && d.x > G_ref.W.camp.x;
+      Bd().draw(ctx, bench ? 'bench' : d.kind, d.x, d.y);
       if (d.kind === 'hunt') {
         const n = C().HARDCORE.kills;
         for (let i = 0; i < n; i++) S().circle(ctx, d.x - 15 + i * 6, d.y - 14, 2.2, i < G_ref.hunt ? '#ffdb68' : '#35211a');
@@ -2195,11 +2229,7 @@
         ctx.save(); ctx.rotate(p.a + p.w * i / 4);
         const x = p.len * (1 - k * k) * (1 - Math.abs(i) * 0.015);
         ctx.globalAlpha = Math.min(1, k * 3);
-        const g = ctx.createLinearGradient(x - 90, 0, x, 0);
-        g.addColorStop(0, '#ffb52200'); g.addColorStop(1, '#fff399');
-        ctx.fillStyle = g; ctx.fillRect(x - 90, -1.5, 90, 3);
-        ctx.fillStyle = '#fff6b8'; ctx.strokeStyle = '#893d0e'; ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(x + 7, 0); ctx.lineTo(x - 5, -4); ctx.lineTo(x - 2, 0); ctx.lineTo(x - 5, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+        AB.ForestArt.arrow(ctx, x);
         ctx.restore();
       }
       ctx.restore();
@@ -2214,9 +2244,11 @@
         ctx.strokeStyle = '#362438'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = '#ffae55'; ctx.lineWidth = 1.5; ctx.stroke();
         S().ell(ctx, r, 0, 6, 3, '#332732aa');
         const z = Math.sin(k * Math.PI) * (10 + i % 4 * 3);
-        S().ell(ctx, r - z, -3, 5, 4, '#584c63'); S().ell(ctx, r - z - 1, -5, 4, 2, '#c9bad0');
+        AB.ForestArt.shard(ctx, r - z, -3, i);
       }
       ctx.restore();
+    } else if (p.t === 'strike' && AB.Hardcore.on() && p.lk === 'grenade' && p.r > 4) {
+      AB.ForestArt.blast(ctx, p, k);
     } else if (p.t === 'strike') {
       ctx.globalAlpha = k * 0.8; ctx.fillStyle = p.fr ? '#ffd24a' : '#ff5a3a'; shapePath(ctx, p, 1); ctx.fill();
     } else if (p.t === 'icon') { ctx.globalAlpha = Math.min(1, k * 2); const ic = S().icons[p.it]; if (ic) ctx.drawImage(ic, p.x - 9, y - 30, 18, 18); }
@@ -2225,6 +2257,7 @@
   function drawGlowParticle(ctx, p) {
     const k = p.life / p.max, y = p.y - p.z;
     if (p.t === 'spark') { ctx.globalAlpha = k; ctx.fillStyle = p.c; ctx.fillRect(p.x - 1, y - 1, p.size + 0.5, p.size + 0.5); }
+    else if (p.t === 'bolt' && AB.Hardcore.on()) AB.ForestArt.bolt(ctx, p, k);
     else if (p.t === 'bolt') {
       ctx.globalAlpha = k * 4 > 1 ? 1 : k * 4;
       for (const [lw, col] of (p.c ? [[6, 'rgba(120,255,120,0.5)'], [2, '#eaffea']] : [[6, 'rgba(120,180,255,0.5)'], [2, '#eaf6ff']])) {
@@ -2235,6 +2268,7 @@
       }
     }
     else if (p.t === 'flash') { ctx.globalAlpha = k * 8; S().circle(ctx, p.x, y, p.size, '#fff2b0'); }
+    else if (p.t === 'beam' && p.dash) AB.ForestArt.dash(ctx, p, k);
     else if (p.t === 'beam') {
       ctx.globalAlpha = Math.min(1, k * 3);
       for (const [lw, c] of [[p.w * 1.6, p.c0], [Math.max(1.5, p.w * 0.4), '#ffffff']]) { ctx.strokeStyle = c; ctx.lineWidth = lw; ctx.lineCap = 'round'; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x2, p.y2); ctx.stroke(); }
@@ -2334,8 +2368,10 @@
     const x0 = cam.x - vw, x1 = cam.x + vw, y0 = cam.y - vh, y1 = cam.y + vh;
     // земля
     ctx.imageSmoothingEnabled = false;
-    for (let cy = Math.max(0, Math.floor(y0 / CHUNK)); cy <= Math.min(Math.ceil(W.size / CHUNK) - 1, Math.floor(y1 / CHUNK)); cy++)
-      for (let cx = Math.max(0, Math.floor(x0 / CHUNK)); cx <= Math.min(Math.ceil(W.size / CHUNK) - 1, Math.floor(x1 / CHUNK)); cx++)
+    // Земля не выступает за границы чанка, запас на высоту деревьев ей не нужен.
+    const insetX = AB.Hardcore.on() ? 140 - 12 : 0, insetY = AB.Hardcore.on() ? 180 - 12 : 0;
+    for (let cy = Math.max(0, Math.floor((y0 + insetY) / CHUNK)); cy <= Math.min(Math.ceil(W.size / CHUNK) - 1, Math.floor((y1 - insetY) / CHUNK)); cy++)
+      for (let cx = Math.max(0, Math.floor((x0 + insetX) / CHUNK)); cx <= Math.min(Math.ceil(W.size / CHUNK) - 1, Math.floor((x1 - insetX) / CHUNK)); cx++)
         ctx.drawImage(getChunk(W, cx, cy), cx * CHUNK, cy * CHUNK);
     ctx.imageSmoothingEnabled = true;
     lastView = { x0, x1, y0, y1, cx: cam.x, cy: cam.y };
@@ -2586,6 +2622,19 @@
     ctx.save();
     ctx.translate(R.w / 2 + shx, R.h / 2 + shy); ctx.scale(z, z); ctx.translate(-cam.x, -cam.y);
     ctx.globalCompositeOperation = 'lighter';
+    if (AB.Hardcore.on() && !R.lowQ && G.nightF > 0 && G.kitchen && G.store) {
+      const c = W.camp, glow = AB.ForestArt.glow;
+      if (Math.abs(cam.x - c.x) < vw + 180 && Math.abs(cam.y - c.y) < vh + 180) {
+        ctx.globalAlpha = G.nightF * .82;
+        if (G.fires.some(f => f.main && f.fuel > 0)) glow(ctx, c.x, c.y - 17, 74 + Math.sin(t * 9) * 4);
+        glow(ctx, G.kitchen.x - 12, G.kitchen.y - 60, 35);
+        glow(ctx, G.store.x - 23, G.store.y - 30, 40);
+        glow(ctx, c.x + 132, c.y - 78, 35);
+        glow(ctx, c.x + 101, c.y + 77, 29, true);
+        for (const d of W.lamps) glow(ctx, d.x, d.y - 30, 33 + Math.sin(t * 6 + d.x) * 3, G.isNight && !(G.lit & d.bit));
+        ctx.globalAlpha = 1;
+      }
+    }
     for (const p of AB.FX.parts) if (p.t === 'spark' || p.t === 'flash' || p.t === 'firefly' || p.t === 'bolt' || p.t === 'beam' || p.t === 'arc') drawGlowParticle(ctx, p);
     ctx.restore();
 
@@ -2736,14 +2785,19 @@
     // --- туман (маленький холст, потом растягивается на экран)
     const fctx = R.fogC.getContext('2d');
     fctx.globalCompositeOperation = 'source-over'; fctx.globalAlpha = 1;
-    fctx.clearRect(0, 0, fw, fh);
-    const fc = AB.mix(cfg.FOG_DAY_COLOR, cfg.FOG_NIGHT_COLOR, nf);
-    fctx.fillStyle = AB.rgb(fc, cfg.FOG_OPACITY); fctx.fillRect(0, 0, fw, fh);
-    // клубы тумана (текстура)
-    const CLUB = radSprite('club', [[0, 1], [1, 0]], '120,140,130');
-    for (let i = 0; i < 4; i++) {
-      const wx = cam.x + Math.sin(t * 0.05 + i * 1.7) * 600, wy = cam.y + Math.cos(t * 0.04 + i * 2.3) * 400;
-      const [sx, sy] = toS(wx, wy); blot(fctx, CLUB, sx, sy, (260 + i * 30) * z * s, 0.03 * (1 - nf * 0.7));
+    if (AB.Hardcore.on() && !R.lowQ) {
+      const [x, y] = toS(0, 0);
+      AB.ForestArt.mist(fctx, x, y, z * s, nf);
+    } else {
+      fctx.clearRect(0, 0, fw, fh);
+      const fc = AB.mix(cfg.FOG_DAY_COLOR, cfg.FOG_NIGHT_COLOR, nf);
+      fctx.fillStyle = AB.rgb(fc, cfg.FOG_OPACITY); fctx.fillRect(0, 0, fw, fh);
+      // клубы тумана (текстура)
+      const CLUB = radSprite('club', [[0, 1], [1, 0]], '120,140,130');
+      for (let i = 0; i < 4; i++) {
+        const wx = cam.x + Math.sin(t * 0.05 + i * 1.7) * 600, wy = cam.y + Math.cos(t * 0.04 + i * 2.3) * 400;
+        const [sx, sy] = toS(wx, wy); blot(fctx, CLUB, sx, sy, (260 + i * 30) * z * s, 0.03 * (1 - nf * 0.7));
+      }
     }
     fctx.globalCompositeOperation = 'destination-out';
     const cut = (sx, sy, r, str) => { if (sx > -r && sy > -r && sx < fw + r && sy < fh + r) blot(fctx, CUT, sx, sy, r, str); };
@@ -3060,7 +3114,8 @@
       const pd = cfg.PROFESSIONS[me.prof];
       panel(ctx, 14, 156, 270, 44);
       S().circle(ctx, 36, 178, 13, pd.color); S().circle(ctx, 36, 178, 11, 'rgba(10,18,15,1)');
-      ctx.font = 'bold 15px "DejaVu Sans", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = pd.color; ctx.fillText(pd.icon, 36, 179);
+      if (AB.Hardcore.on()) AB.ForestArt.head(ctx, me, outfitOf(me), 36, 179, false, R.time);
+      else { ctx.font = 'bold 15px "DejaVu Sans", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = pd.color; ctx.fillText(pd.icon, 36, 179); }
       ctx.textAlign = 'left'; ctx.font = 'bold 14px "Nunito", system-ui, sans-serif'; ctx.fillStyle = '#fff';
       ctx.fillText(`${pd.name} · ур. ${me.level || 1}`, 56, 172);
       ctx.font = '600 12px "Nunito", system-ui, sans-serif'; ctx.fillStyle = '#b8c8b4';
@@ -3081,7 +3136,8 @@
       if (o) {
         panel(ctx, 14, 208, 270, 50);
         const oc = outfitOf(o);
-        S().circle(ctx, 38, 233, 14, oc.hood); S().circle(ctx, 38, 236, 9, oc.skin); S().circle(ctx, 38, 228, 9, oc.hood);
+        if (AB.Hardcore.on()) AB.ForestArt.head(ctx, o, oc, 38, 234, false, R.time);
+        else { S().circle(ctx, 38, 233, 14, oc.hood); S().circle(ctx, 38, 236, 9, oc.skin); S().circle(ctx, 38, 228, 9, oc.hood); }
         ctx.font = 'bold 13px "Nunito", system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
         ctx.fillText(`${o.name} · ${o.prof ? cfg.PROFESSIONS[o.prof].name : ''} · ур. ${o.level || 1}`, 60, 224);
         if (o.dead) { ctx.fillStyle = '#ff8a8a'; ctx.fillText(`погиб — возрождение ${Math.ceil(o.rs)} с`, 60, 244); }
