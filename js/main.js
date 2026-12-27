@@ -956,6 +956,13 @@
     const cfg = C(), box = $('bpanel'), G = App.G;
     const b = App.selRef && me && App.state === 'play' && !(me.offers && App.lvOpen) ? AB.Sim.buildingByRef(G, App.selRef) : null;
     if (!b) { box.classList.add('hidden'); App.bpSig = null; if (App.selRef && App.state === 'play' && !(me && me.offers && App.lvOpen)) App.selRef = null; return; }
+    // Хардкор: герой ушёл от здания - меню закрывается. Открытое издалека живёт, пока герой не уходит ещё дальше
+    if (AB.Hardcore.on() && b.o) {
+      const d = AB.dist(me.x, me.y, b.o.x, b.o.y);
+      if (App.selFor !== App.selRef || box.classList.contains('hidden')) { App.selFor = App.selRef; App.selD = d; }
+      App.selD = Math.min(App.selD, d);
+      if (d > Math.max(cfg.HARDCORE.menuFar, App.selD + 60)) { App.selRef = App.selFor = null; box.classList.add('hidden'); App.bpSig = null; return; }
+    }
     box.classList.remove('hidden');
     const planks = AB.Sim.woodOf(G, me);
     const ironH = AB.Sim.ironOf(G, me), stoneH = AB.Sim.stoneOf(G, me);
