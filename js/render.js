@@ -523,7 +523,12 @@
     const swinging = p.sw > 0;
     let wa = a;
     if (swinging) { wa = p.sa; const k = 1 - p.sw / 0.3; wa += AB.lerp(-1.3, 1.1, AB.smooth(Math.min(1, k * 1.4))); }
-    const hx = x + Math.cos(wa + 0.35) * 10, hy = by + Math.sin(wa + 0.35) * 7;
+    // прицеливание: сразу по выстрелу, потом плавно обратно по ходу героя
+    const aiming = AB.Hardcore.on() && p._aimT > 0 && !p.dead && !p._noTag;
+    let kick = 0;
+    if (aiming) { wa = a + AB.angDiff(a, p._aim) * Math.min(1, p._aimT / 0.15); kick = Math.max(0, p._aimT - 0.33) / 0.12 * 3.5; }
+    const hx = x + (aiming ? Math.cos(wa) * (9 - kick) : Math.cos(wa + 0.35) * 10), hy = by + (aiming ? Math.sin(wa) * (9 - kick) : Math.sin(wa + 0.35) * 7);
+    const weaponUp = aiming ? Math.sin(wa) < -0.35 : facingUp; // оружие вверх - рисуем за героем
     const hand = (hx2, hy2) => {
       if (detail && L.handsId === 'mitts') { S().circle(ctx, hx2, hy2, 4.6, O); S().circle(ctx, hx2, hy2, 3.9, '#efe6d0'); } // меховая оторочка
       S().circle(ctx, hx2, hy2, 3.7, O); S().circle(ctx, hx2, hy2, 2.8, L.hand); S().circle(ctx, hx2 - 0.8, hy2 - 0.8, 0.9, 'rgba(255,255,255,0.3)');
@@ -532,13 +537,15 @@
     };
     const drawWeaponHand = () => {
       ctx.save(); ctx.translate(hx, hy); ctx.rotate(wa);
-      if (AB.Hardcore.on() && !swinging) AB.ForestArt.weapon(ctx, p.prof);
+      if (AB.Hardcore.on() && Math.cos(wa) < 0) ctx.scale(1, -1); // влево - зеркально, а не вверх ногами
+      if (aiming && p.prof === 'programmer') ctx.translate(0, 3.5); // ствол на одной линии с лучом
+      if (AB.Hardcore.on() && (aiming || !swinging)) AB.ForestArt.weapon(ctx, p.prof);
       else if (p.sk === 'pick' && swinging) drawPickaxe(ctx);
       else drawAxe(ctx);
       ctx.restore(); hand(hx, hy);
     };
     const lhx = x + Math.cos(wa - 0.9) * 9, lhy = by + Math.sin(wa - 0.9) * 6;
-    if (facingUp) drawWeaponHand();
+    if (weaponUp) drawWeaponHand();
     hand(lhx, lhy);
     // голова
     const hy2 = by - 11;
@@ -558,7 +565,8 @@
       drawHeadwear(ctx, L, x, hy2, a, facingUp, t);
     }
     if (detail && L.trims[0] && !facingUp) { S().circle(ctx, x + Math.cos(a) * 2, hy2 - 5.5, 1.7, O); S().circle(ctx, x + Math.cos(a) * 2, hy2 - 5.5, 1.1, L.trims[0]); } // камешек редкости
-    if (facingUp) drawPack(); else drawWeaponHand();
+    if (facingUp) drawPack();
+    if (!weaponUp) drawWeaponHand();
     if (detail && L.legend && !p.dead) { // искры легендарных вещей
       ctx.save(); ctx.globalCompositeOperation = 'lighter';
       for (let i = 0; i < 3; i++) {
@@ -2527,7 +2535,7 @@
             const sh = (Math.sin(t * 1.3 + o.x * 0.013 + o.y * 0.007) * 1.4 + Math.sin(t * 2.9 + o.x * 0.05) * 0.4) * windK;
             const s2 = o.s / (tree.k || 1);
             if (alpha !== undefined) ctx.globalAlpha = alpha;
-            AB.blitSway(ctx, tree.c, o.x - tree.ox * s2, o.y - tree.oy * s2, tree.c.width * s2, tree.c.height * s2, tree.ox * s2, tree.oy * s2, sh, 0.32);
+            AB.blitSway(ctx, tree.c, o.x - tree.ox * s2, o.y - tree.oy * s2, tree.c.width * s2, tree.c.height * s2, tree.ox * s2, tree.oy * s2, sh, 0.32, hc);
             if (alpha !== undefined) ctx.globalAlpha = 1;
           } else drawSprite(ctx, tree, o.x, o.y, o.s, alpha);
           break;

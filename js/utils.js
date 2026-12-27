@@ -87,14 +87,20 @@ window.AB = window.AB || {};
     return c;
   }
   /* Как blit, но верх картинки сдвинут на shift пикселей экрана (крона качается на ветру): нижняя доля keep стоит,
-     выше - 2 полосы со всё большим сдвигом. Без поворота: копии 1:1, такие же дешёвые, как blit. */
-  AB.blitSway = function (ctx, img, dx, dy, dw, dh, ax, ay, shift, keep) {
+     выше - 2 полосы со всё большим сдвигом. Без поворота: копии 1:1, такие же дешёвые, как blit.
+     smooth (Хардкор) - вместо полос плавный наклон всей картинки от земли: без рывков на целый пиксель. */
+  AB.blitSway = function (ctx, img, dx, dy, dw, dh, ax, ay, shift, keep, smooth) {
     const m = ctx.getTransform(), iw = img.width, ih = img.height;
-    if (Math.abs(shift) < 0.5 || m.b !== 0 || m.c !== 0 || m.a <= 0 || Math.abs(m.a - m.d) > 1e-6 || !iw || !ih) { AB.blit(ctx, img, dx, dy, dw, dh, ax, ay); return; }
+    if ((Math.abs(shift) < 0.5 && !smooth) || m.b !== 0 || m.c !== 0 || m.a <= 0 || Math.abs(m.a - m.d) > 1e-6 || !iw || !ih) { AB.blit(ctx, img, dx, dy, dw, dh, ax, ay); return; }
     const S = Math.round(m.a * dw / iw * 20) / 20;
     if (S <= 0) return;
     const c = scaledCopy(img, S), W = c.width, H = c.height;
     const X = Math.round(m.a * (dx + ax) + m.e - ax / dw * W), Y = Math.round(m.d * (dy + ay) + m.f - ay / dh * H);
+    if (smooth) {
+      const g = ay / dh * H, k = shift / g; // земля стоит, верхушка сдвинута на shift
+      ctx.setTransform(1, 0, -k, 1, X + k * (Y + g), 0); ctx.drawImage(c, 0, Y); ctx.setTransform(m);
+      return;
+    }
     const base = Math.round(H * (1 - keep)), N = 2, bh = Math.ceil(base / N);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(c, 0, base, W, H - base, X, Y + base, W, H - base);

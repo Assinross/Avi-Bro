@@ -1482,6 +1482,7 @@
 
   function animateEntities(G, dt) {
     const step = (e) => {
+      if (e._aimT > 0) e._aimT -= dt;
       if (e._lx === undefined) { e._lx = e.x; e._ly = e.y; e._walk = Math.random() * 6; }
       const d = Math.hypot(e.x - e._lx, e.y - e._ly);
       e._walk += d * 0.22;

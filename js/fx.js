@@ -31,7 +31,14 @@
 
   const BLOOD = { wolf: ['#8e1c1c', '#b3302a', '#5e1010'], alpha: ['#8e1c1c', '#b3302a', '#5e1010'], ghoul: ['#4c6b2a', '#2f4a1a', '#7a8f3a'], shade: ['#6a3fa0', '#9b6ad8', '#2a1840'], brute: ['#6a1c1c', '#3a4a1a', '#8e2c1c'], skeleton: ['#ddd6c2', '#b8b09a', '#8a8474'], zombie: ['#6f8a4a', '#465c2a', '#2e4020'], archer: ['#ddd6c2', '#b8b09a', '#8a8474'], lich: ['#9b6ad8', '#5a3f8a', '#2a1840'], bandit: ['#8e1c1c', '#b3302a', '#5e1010'], robber: ['#8e1c1c', '#b3302a', '#5e1010'], alien: ['#6aff9a', '#2ac870', '#c8ffe0'], bonewolf: ['#ddd6c2', '#b8b09a', '#8a8474'], crone: ['#9b6ad8', '#6a8a4a', '#2a1840'], shroom: ['#efe2c0', '#d0402a', '#e8a0c0'], bear: ['#8e1c1c', '#6a4428', '#5e1010'] };
 
+  // Конец ствола: отсюда выходят луч и молния. dist - расстояние до цели, чтобы не проскочить её вплотную
+  const muzzle = (x, y, a, dist) => { const d = Math.min(30, dist * 0.6); return [x + Math.cos(a) * d, y - 3 + Math.sin(a) * d]; };
   FX.play = function (ev) {
+    if (ev.pid !== undefined && AB.Hardcore.on()) { // выстрел героя: оружие смотрит по направлению выстрела
+      if (ev.k === 'aim') { const p = AB.App.G && AB.App.G.players.find(q => q.id === ev.pid); if (p) { p._aim = ev.a; p._aimT = 0.45; } return; }
+      if (ev.k === 'beam') { const y0 = ev.y + 12, a = Math.atan2(ev.y2 - ev.y, ev.x2 - ev.x), m = muzzle(ev.x, y0, a, 99); ev = Object.assign({}, ev, { x: m[0], y: m[1], y2: ev.y2 + 9 }); }
+      if (ev.k === 'bolt') { const [f, g] = ev.pts, x = f[0], y = f[1], m = muzzle(x, y, Math.atan2(g[1] - y, g[0] - x), AB.dist(x, y, g[0], g[1])); ev = Object.assign({}, ev, { pts: [[m[0], m[1] + 10], ...ev.pts.slice(1)] }); }
+    }
     const near = (ev.x === undefined) ? 1 : AB.clamp(1 - AB.dist(ev.x, ev.y, FX.listener.x, FX.listener.y) / 900, 0, 1);
     switch (ev.k) {
       case 'msg': if (ev.p === -1 || ev.p === FX.myId) { FX.toast(ev.s, ev.c); } break;

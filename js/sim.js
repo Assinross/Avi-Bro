@@ -1449,11 +1449,13 @@
     const target = nearestMonster(G, p.x, p.y, k === 'nova' ? S.radius + 20 : k === 'melee' ? S.range + 25 : S.range, false);
     if (!target) return false;
     const ang = Math.atan2(target.y - p.y, target.x - p.x);
-    p.sa = ang;
+    if (!H.on()) p.sa = ang; // в Хардкоре оружие целится само, а замах топора не сбивается
+    else if (k !== 'nova' && k !== 'shot') H.aim(G, p, ang);
     if (k === 'shot') {
       const speed = def.speed || 500;
       const d = AB.dist(p.x, p.y, target.x, target.y), tt = d / speed;
       const a0 = def.home ? ang : Math.atan2(target.y + target.vy * tt - p.y, target.x + target.vx * tt - p.x);
+      if (H.on()) H.aim(G, p, a0);
       for (let i = 0; i < S.n; i++) {
         const a2 = a0 + (i - (S.n - 1) / 2) * (def.spread || 0.13);
         const life = (S.range * (def.ret ? 1 : 1.3)) / speed;
@@ -1505,7 +1507,7 @@
         for (const o of G.monsters) { if (hit.has(o.id) || o.dying) continue; const d2 = AB.dist2(cur.x, cur.y, o.x, o.y); if (d2 < bd) { bd = d2; best = o; } }
         cur = best;
       }
-      Sim.fx(G, { k: 'bolt', pts, c: def.look === 'virus' ? 1 : 0 });
+      Sim.fx(G, { k: 'bolt', pts, c: def.look === 'virus' ? 1 : 0, pid: p.id });
       return true;
     }
     if (k === 'beam') {
@@ -1516,7 +1518,7 @@
         const along = dx * Math.cos(ang) + dy * Math.sin(ang), perp = Math.abs(-dx * Math.sin(ang) + dy * Math.cos(ang));
         if (along > 0 && along < S.range && perp < def.width / 2 + m.r) hitAb(G, m, S.dmg, p, def, S, ang);
       }
-      Sim.fx(G, { k: 'beam', x: p.x, y: p.y - 12, x2: ex, y2: ey - 12, w: def.width, look: def.look || 'laser' });
+      Sim.fx(G, { k: 'beam', x: p.x, y: p.y - 12, x2: ex, y2: ey - 12, w: def.width, look: def.look || 'laser', pid: p.id });
       return true;
     }
     return false;

@@ -32,6 +32,9 @@
     }
   }
 
+  // Герой поворачивает оружие туда, куда бьёт (рисование - drawPlayer в render.js)
+  H.aim = function (G, p, a) { AB.Sim.fx(G, { k: 'aim', pid: p.id, a: Math.round(a * 100) / 100 }); };
+
   H.action = function (G, p, cmd, angle) {
     const C = cfg(), S = AB.Sim;
     if (cmd === 'dash') {
@@ -70,6 +73,7 @@
       }
     }
     p.moveEnd = G.clock + move.cd;
+    if (p.prof !== 'architect') H.aim(G, p, Math.atan2(first.y - p.y, first.x - p.x));
     const hit = (m, kb) => S.damageMonster(G, m, dmg, { p, src: 'weapon', kb, noProc: true, sp: 1, el, bolt: p.prof === 'programmer' });
     if (p.prof === 'hunter') {
       const cone = { sh: 'k', x: p.x, y: p.y, a: Math.atan2(first.y - p.y, first.x - p.x), len: range, w: move.arc };
@@ -89,7 +93,7 @@
         for (const q of G.monsters) if (!q.dying && !used.has(q) && dist(m, q) < best && AB.losClear(G, m.x, m.y, q.x, q.y)) { best = dist(m, q); next = q; }
         m = next;
       }
-      S.fx(G, { k: 'bolt', pts });
+      S.fx(G, { k: 'bolt', pts, pid: p.id });
     } else {
       S.fx(G, { k: 'quake', x: p.x, y: p.y, r: range });
       for (const m of targets) {
