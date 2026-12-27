@@ -129,7 +129,11 @@
         // Отдельное зерно у подлеска, чтобы не сдвигать детали исходного мира.
         const rand = AB.rng(tbi * 3191 + seed);
         const x = lx + 6 + rand() * (T - 12), y = ly + 8 + rand() * (T - 14);
-        if (g === AB.G_CAMP || g === AB.G_PATH) AB.ForestArt.litter(ctx, lx + T/2, ly + T/2, rand()*13 | 0);
+        if ((g === AB.G_CAMP || g === AB.G_PATH) && rand() < .61) {
+          ctx.save(); ctx.translate(x,y); ctx.rotate(rand()*Math.PI);
+          const size = .48 + rand()*.42;
+          ctx.scale(size,size); AB.ForestArt.litter(ctx, 0, 0, rand()*13 | 0); ctx.restore();
+        }
         if (rand() < (g === AB.G_CAMP ? .15 : g === AB.G_GRASS ? .09 : .025)) {
           ctx.save(); ctx.translate(lx + 12 + rand()*8, ly + 14 + rand()*5);
           const size = .48 + rand()*.52;
@@ -2785,7 +2789,7 @@
     // --- туман (маленький холст, потом растягивается на экран)
     const fctx = R.fogC.getContext('2d');
     fctx.globalCompositeOperation = 'source-over'; fctx.globalAlpha = 1;
-    if (AB.Hardcore.on() && !R.lowQ) {
+    if (AB.Hardcore.on()) {
       const [x, y] = toS(0, 0);
       AB.ForestArt.mist(fctx, x, y, z * s, nf);
     } else {
@@ -3026,9 +3030,9 @@
   }
   function heart(ctx, x, y, s, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x, y + s * 0.35); ctx.bezierCurveTo(x, y, x - s * 0.55, y, x - s * 0.55, y + s * 0.3); ctx.bezierCurveTo(x - s * 0.55, y + s * 0.6, x, y + s * 0.8, x, y + s); ctx.bezierCurveTo(x, y + s * 0.8, x + s * 0.55, y + s * 0.6, x + s * 0.55, y + s * 0.3); ctx.bezierCurveTo(x + s * 0.55, y, x, y, x, y + s * 0.35); ctx.fill(); }
 
-  function combatButtons(ctx, G, p, click, x, y, mobile) {
+  function combatButtons(ctx, G, p, click, x, y, mobile, size) {
     const h = C().HARDCORE, move = h.moves[p.prof], rank = AB.Hardcore.rank(p);
-    const w = mobile ? 86 : 131, height = mobile ? 46 : 38;
+    const w = size || (mobile ? 86 : 131), height = size || (mobile ? 46 : 38);
     ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
     for (let i = 0; i < 2; i++) {
       const left = Math.max(0, ((i ? p.moveEnd : p.dashEnd) || 0) - G.clock);
@@ -3039,10 +3043,16 @@
       if (combo) { ctx.fillStyle = '#9b4416'; ctx.fill(); }
       ctx.strokeStyle = left ? '#51708c' : color; ctx.lineWidth = 1.4; ctx.stroke();
       ctx.fillStyle = left ? '#becbda' : color; ctx.font = 'bold 13px system-ui';
-      ctx.fillText(key + (left ? left.toFixed(1) + ' с' : name), x + w / 2, y + height / 2 - 2);
+      if (size) {
+        AB.ForestArt.icon(ctx, i ? p.prof : 'dash', x+w/2, y+28, 42);
+        ctx.fillStyle = '#070e1e'; roundRect(ctx, x+3, y+3, i ? 17 : 32, 15, 4); ctx.fill();
+        ctx.fillStyle = color; ctx.font = 'bold 11px system-ui';
+        ctx.fillText(key.trim(), x+(i ? 12 : 19), y+11);
+        ctx.fillText(left ? left.toFixed(1) + ' с' : name, x+w/2, y+53, w-6);
+      } else ctx.fillText(key + (left ? left.toFixed(1) + ' с' : name), x + w / 2, y + height / 2 - 2);
       ctx.fillStyle = color; ctx.fillRect(x + 9, y + height - 6, (w - 18) * Math.max(0, 1 - left / (i ? move.cd : h.dashCd)), 2);
       click(x, y, w, height, i ? 'moveSkill' : 'dash', 0);
-      if (!i && !mobile) (p.gifts || []).forEach((id, j) => ctx.drawImage(S().giftIcon(id, h.paths[id].color), x + 7 + j * 23, y + height + 3, 22, 22));
+      if (!i && !mobile) (p.gifts || []).forEach((id, j) => ctx.drawImage(S().giftIcon(id, h.paths[id].color), x + 7 + j * 23, size ? y - 25 : y + height + 3, 22, 22));
       if (mobile) y -= height + 8; else x += w + 8;
     }
     ctx.restore();
@@ -3075,6 +3085,29 @@
     ctx.restore();
   }
 
+  function campMenu(ctx, me, ui, click) {
+    const items = [['bag', 'Рюкзак'], ['build', 'Стройка'], ['map', 'Карта'], ['pause', 'Настройки']];
+    panel(ctx, 14, 196, 96, 330, 13);
+    ctx.save(); ctx.textAlign = 'center'; ctx.font = 'bold 13px system-ui';
+    items.forEach(([id, name], i) => {
+      const y = 201 + i * 80;
+      const active = ui.mobPanel === id || (id === 'build' && ui.buildMode);
+      if (active) {
+        ctx.fillStyle = '#294869'; roundRect(ctx, 19, y, 86, 77, 9); ctx.fill();
+      }
+      AB.ForestArt.icon(ctx, id, 62, y + 29, 49);
+      ctx.fillStyle = active ? '#ffda84' : '#f3f6ff'; ctx.fillText(name, 62, y + 62);
+      click(14, y, 96, 80, id === 'pause' ? 'm:pause' : 'm:panel', id);
+      if (id === 'bag') {
+        const used = AB.Sim.bagUsed(me), cap = AB.Sim.bagCap(me);
+        ctx.fillStyle = used >= cap ? '#bc4738' : '#1c3450';
+        roundRect(ctx, 73, y + 6, 32, 17, 7); ctx.fill();
+        ctx.fillStyle = '#fff'; ctx.fillText(used + '/' + cap, 89, y + 15, 29);
+      }
+    });
+    ctx.restore();
+  }
+
   R.hud = function (G, me, ui) {
     if (ui && ui.touch) return hudMobile(G, me, ui);
     const ctx = R.ctx, cfg = C();
@@ -3083,12 +3116,14 @@
     R.hudK = k;
     ctx.scale(k, k);
     const SW = R.w / k, SH = R.h / k;
+    const wide = AB.Hardcore.on() && ui && me && me.prof && SW >= 1140 && SH >= 680;
     const ti = AB.Sim.timeInfo(G.clock);
     ctx.textBaseline = 'middle';
     // --- левый верхний блок
-    panel(ctx, 14, 14, 270, 134);
+    panel(ctx, 14, 14, 270, wide ? 168 : 134);
     ctx.font = 'bold 26px "Nunito", system-ui, sans-serif'; ctx.textAlign = 'left'; ctx.fillStyle = '#fff';
-    ctx.fillText(`${ti.isNight ? 'Ночь' : 'День'} ${ti.day} / ${cfg.NIGHTS_TO_WIN}`, 28, 38);
+    if (wide) ctx.font = '900 32px "Nunito", system-ui';
+    ctx.fillText(`${wide ? 'День' : ti.isNight ? 'Ночь' : 'День'} ${ti.day} / ${cfg.NIGHTS_TO_WIN}`, 28, 38);
     if (AB.WX) { // погода — отдельной плашкой справа от блока состояния
       const wt = `${AB.WX.icon || ''} ${AB.WX.name}`; ctx.font = 'bold 14px "DejaVu Sans", "Nunito", system-ui'; const ww = ctx.measureText(wt).width + 22;
       panel(ctx, 292, 14, ww, 32, 10); ctx.textAlign = 'left'; ctx.fillStyle = AB.WX.color || '#fff'; ctx.fillText(wt, 303, 31);
@@ -3098,7 +3133,7 @@
     if (ti.isNight) { S().circle(ctx, 36, 66, 8, '#cfe0ff'); S().circle(ctx, 40, 63, 7, 'rgba(10,18,15,1)'); }
     else { S().circle(ctx, 36, 66, 7, '#ffd24a'); ctx.strokeStyle = '#ffd24a'; ctx.lineWidth = 2; for (let i = 0; i < 8; i++) { const a = i * Math.PI / 4; ctx.beginPath(); ctx.moveTo(36 + Math.cos(a) * 9, 66 + Math.sin(a) * 9); ctx.lineTo(36 + Math.cos(a) * 12, 66 + Math.sin(a) * 12); ctx.stroke(); } }
     ctx.font = '600 13px "Nunito", system-ui, sans-serif'; ctx.fillStyle = '#cfd8cc';
-    ctx.fillText(`${ti.isNight ? 'до рассвета' : 'до ночи'}: ${Math.ceil(ti.phaseLeft)} с`, 54, 66);
+    ctx.fillText(wide ? (ti.isNight ? 'Ночь' : 'Светло') + ' · ' + Math.ceil(ti.phaseLeft) + ' с' : `${ti.isNight ? 'до рассвета' : 'до ночи'}: ${Math.ceil(ti.phaseLeft)} с`, 54, 66);
     bar(ctx, 196, 61, 74, 10, 1 - ti.phaseFrac, ti.isNight ? '#7f9cff' : '#ffd24a', ti.isNight ? '#4a5fb0' : '#e09a2a');
     if (me) {
       heart(ctx, 36, 86, 16, '#ff4a5a');
@@ -3108,6 +3143,12 @@
       if (starving) { ctx.save(); ctx.globalAlpha = 0.35 + blink * 0.65; ctx.fillStyle = '#ff3a2a'; roundRect(ctx, 20, 106, 256, 28, 12); ctx.fill(); ctx.restore(); }
       ctx.drawImage(S().icons.meat, 26 - blink * 2, 110 - blink * 2, 20 + blink * 4, 20 + blink * 4);
       bar(ctx, 54, 112, 216, 18, me.food / cfg.PLAYER_MAX_FOOD, starving ? '#ff6a4a' : '#ffae4a', starving ? '#b82a1a' : '#c8641a', starving ? `ГОЛОД! ${Math.ceil(me.food)} — нажмите E` : `${Math.ceil(me.food)} / ${cfg.PLAYER_MAX_FOOD}`);
+    }
+    if (wide) {
+      const need = AB.Sim.xpNeed(me.xl || 1);
+      AB.ForestArt.icon(ctx, 'programmer', 36, 148, 24);
+      bar(ctx, 54, 139, 216, 18, (me.xp || 0) / need, '#2ebfee', '#086fc3', 'Опыт ' + (me.xl || 1) + ' · ' + Math.floor(me.xp || 0) + ' / ' + need);
+      ctx.save(); ctx.translate(0, SH - (G.players.length > 1 ? 272 : 214));
     }
     // --- профессия и уровень
     if (me && me.prof) {
@@ -3144,12 +3185,14 @@
         else { bar(ctx, 60, 236, 100, 8, o.hp / (o.mhp || cfg.PLAYER_MAX_HP), '#ff5a5a', '#b82a3a'); bar(ctx, 166, 236, 100, 8, o.food / cfg.PLAYER_MAX_FOOD, '#ffae4a', '#c8641a'); }
       }
     }
+    if (wide) ctx.restore();
     // --- ресурсы справа сверху
     if (me) {
       R.clicks = [];
       const K = R.hudK || 1;
       const click = (x, y, w, h, c, v) => R.clicks.push({ x: x * K, y: y * K, w: w * K, h: h * K, c, v });
-      if (AB.Hardcore.on() && me.prof) combatButtons(ctx, G, me, click, 14, G.players.length > 1 ? 266 : 208, false);
+      if (wide) campMenu(ctx, me, ui, click);
+      else if (AB.Hardcore.on() && me.prof) combatButtons(ctx, G, me, click, 14, G.players.length > 1 ? 266 : 208, false);
       const items = AB.ITEM_KEYS.filter(k => !AB.Sim.bagItem(k) && k !== 'coin' && (me.inv[k] || 0) > 0);
       const w = items.length * 64 + 175 + 150 + 16 + 64;
       panel(ctx, SW - w - 14, 14, w, 46);
@@ -3187,11 +3230,11 @@
         if (cfg.FOOD[it]) click(x - 2, 18, 60, 36, 'eatk', it);
       });
       // --- панель стройки сверху по центру: доступные горят ярко, клик включает режим стройки
-      {
+      R.buildBlocked = null;
+      if (!wide || ui.mobPanel === 'build' || ui.buildMode) {
         const st = me.st || {};
         const bc2 = (v) => Math.max(1, Math.round(v * (1 - Math.min(80, st.buildCost || 0) / 100)));
         const woodHave = AB.Sim.woodOf(G, me);
-        R.buildBlocked = null;
         const pal = [];
         if (st.structBuild > 0) { pal.push({ cmd: 'build1', key: 'T', name: 'Частокол', cost: bc2(cfg.STRUCTURES.wall.cost) }); pal.push({ cmd: 'build2', key: 'Y', name: 'Вышка', cost: bc2(cfg.STRUCTURES.tower.cost) }); }
         else if (st.turretBuild > 0) pal.push({ cmd: 'build1', key: 'T', name: 'Турель', cost: bc2(cfg.STRUCTURES.turret.cost) });
@@ -3229,15 +3272,15 @@
           ctx.fillText('Клик по земле — построить, ПКМ/Esc — отмена', SW / 2, py + bh + 16);
         }
       }
-      // рюкзак (внизу слева)
-      {
+      // На широком экране панель выезжает рядом с кнопкой рюкзака.
+      if (!wide || ui.mobPanel === 'bag') {
         const cap = AB.Sim.bagCap(me), used = AB.Sim.bagUsed(me);
         const cells = [];
         AB.Sim.BAG_ORDER.forEach(k => { for (let i = 0; i < (me.inv[k] || 0); i++) cells.push(k); });
         const per = 7, cs = 34, rows = Math.ceil(cap / per);
         const foods = Object.keys(cfg.FOOD).filter(k => (me.inv[k] || 0) > 0); // еда места не занимает - отдельной строкой
-        const px = 14, pw = per * (cs + 4) + 16, ph = 46 + rows * (cs + 4) + 20 + (foods.length ? 52 : 0);
-        const py = SH - ph - 14;
+        const px = wide ? 120 : 14, pw = per * (cs + 4) + 16, ph = 46 + rows * (cs + 4) + 20 + (foods.length ? 52 : 0);
+        const py = wide ? 196 : SH - ph - 14;
         panel(ctx, px, py, pw, ph);
         ctx.font = 'bold 13px "Nunito", system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = used >= cap ? '#ff8a6a' : '#fff';
         ctx.fillText(`Рюкзак ${used}/${cap}`, px + 12, py + 16);
@@ -3265,6 +3308,13 @@
           ctx.font = '600 11px "Nunito", system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#e0c08a';
           ctx.fillText(`Лесопилка: очередь ${S0.logs}/${cfg.MILL.queueMax} · пилится ${(S0.saws || []).length}`, px + 12, py + ph - 9);
         }
+        if (wide) {
+          panel(ctx, px, py + ph + 5, pw, 38);
+          ctx.font = 'bold 14px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffe4a3';
+          ctx.fillText('Снаряжение  ·  I', px + pw/2, py + ph + 24);
+          click(px, py + ph + 5, pw, 38, 'm:gear');
+          click(px, py, pw, ph, 'm:nop');
+        }
       }
       // цели
       const opened = G.W.sites.filter(s => s.opened).length;
@@ -3282,11 +3332,18 @@
         lines[2] = [ti.isNight ? 'Фонари: ' + G.W.lamps.filter(d => G.lit & d.bit).length + ' / ' + G.W.lamps.length : 'Награда: доски и топливо', null];
         lines[4] = [rank < h.ranks.length ? 'Усиль Q: опыт ур. ' + h.ranks[rank] : 'Приём усилен до предела', null];
       }
-      panel(ctx, SW - 244, 68, 230, 28 + lines.length * 22);
+      if (wide) {
+        lines[0][0] = 'Выжить ' + cfg.NIGHTS_TO_WIN + ' ночей';
+        lines[1][1] = (G.hunt || 0) >= cfg.HARDCORE.kills;
+        if (ti.isNight) lines[2][1] = G.W.lamps.every(d => G.lit & d.bit);
+        lines[4][1] = AB.Hardcore.rank(me) >= cfg.HARDCORE.ranks.length;
+      }
+      const rowH = wide ? 28 : 22;
+      panel(ctx, SW - 244, 68, 230, 28 + lines.length * rowH);
       lines.forEach((l, i) => {
-        const y = 86 + i * 22;
+        const y = (wide ? 94 : 86) + i * rowH;
         ctx.textAlign = 'left';
-        if (l[2]) { ctx.font = 'bold 15px "Nunito", system-ui, sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(l[0], SW - 230, y); return; }
+        if (l[2]) { ctx.font = wide ? 'bold 19px system-ui' : 'bold 15px "Nunito", system-ui, sans-serif'; ctx.fillStyle = '#fff'; ctx.fillText(l[0], SW - 230, y); return; }
         ctx.font = '600 13px "Nunito", system-ui, sans-serif';
         if (l[1] !== null) {
           ctx.strokeStyle = l[1] ? '#6fd06a' : '#8a9a8a'; ctx.lineWidth = 1.5; roundRect(ctx, SW - 230, y - 7, 14, 14, 3); ctx.stroke();
@@ -3295,15 +3352,19 @@
         ctx.fillStyle = l[1] ? '#b8e8b0' : '#cfd8cc'; ctx.fillText(l[0], SW - 210, y);
       });
       // --- панель: инструменты (топор, кирка) + начальное оружие + боевые навыки + шкала опыта
-      const sz = 58, gap = 8, tools = me.pick ? 2 : 1;
+      const sz = wide ? 68 : 58, gap = 8, tools = me.pick ? 2 : 1;
       const abList = (me.ab || []).slice();
       const startAb = abList.find(a => { const d = AB.Sim.abDef(a.id); return d && d.start; });
       const learnedAb = abList.filter(a => a !== startAb);
-      const nslot = tools + 1 + cfg.ABILITY_MAX;
+      const nslot = tools + 1 + cfg.ABILITY_MAX + (wide ? 2 : 0);
       const tw = nslot * (sz + gap) - gap + 10;
       const hx = SW / 2 - tw / 2, hy = SH - sz - 18;
       R.slots = [];
       let sx0 = hx;
+      if (wide) {
+        combatButtons(ctx, G, me, click, hx, hy, false, sz);
+        sx0 += 2 * (sz + gap);
+      }
       const slot = (sel, tool) => { const x = sx0; sx0 += sz + gap + (tool === 'last' ? 10 : 0); ctx.fillStyle = tool ? 'rgba(30,24,16,0.85)' : sel ? 'rgba(20,40,60,0.9)' : 'rgba(10,18,15,0.8)'; roundRect(ctx, x, hy, sz, sz, 8); ctx.fill(); ctx.strokeStyle = tool ? 'rgba(224,192,138,0.45)' : sel ? '#6ac8ff' : 'rgba(160,190,150,0.25)'; ctx.lineWidth = sel ? 2 : 1; ctx.stroke(); return x; };
       {
         const x = slot(false, tools === 1 ? 'last' : true);
@@ -3323,7 +3384,12 @@
         if (!def) { ctx.font = 'bold 22px system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = 'rgba(160,190,150,0.25)'; ctx.fillText('+', x + sz / 2, hy + sz / 2); R.slots.push({ x, y: hy, w: sz, h: sz, name: 'Свободный слот', desc: emptyDesc }); return; }
         const pc = cfg.PROFESSIONS[def.prof].color;
         if (def.start) { ctx.strokeStyle = pc; ctx.lineWidth = 1.5; roundRect(ctx, x + 3, hy + 3, sz - 6, sz - 6, 6); ctx.stroke(); }
-        ctx.font = 'bold 26px "DejaVu Sans", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = pc; ctx.fillText(def.icon, x + sz / 2, hy + sz / 2 - 3);
+        if (wide && def.start) {
+          ctx.save(); ctx.translate(x + 27, hy + 38); ctx.rotate(-.8); ctx.scale(1.7,1.7);
+          AB.ForestArt.weapon(ctx, me.prof); ctx.restore();
+        } else {
+          ctx.font = 'bold 26px "DejaVu Sans", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = pc; ctx.fillText(def.icon, x + sz / 2, hy + sz / 2 - 3);
+        }
         // перезарядка
         const cdLeft = me.abT ? me.abT[a.id] || 0 : 0, S0 = AB.Sim.abStats(G, me, def, a.lv);
         if (cdLeft > 0.05 && S0.cd > 0.5 && def.kind !== 'orbit' && def.kind !== 'aura' && def.kind !== 'drone') { ctx.fillStyle = 'rgba(0,0,0,0.5)'; const k2 = Math.min(1, cdLeft / S0.cd); roundRect(ctx, x, hy + sz * (1 - k2), sz, sz * k2, 6); ctx.fill(); }
@@ -3341,15 +3407,17 @@
       }
       // шкала опыта
       {
-        const need = AB.Sim.xpNeed(me.xl || 1), frac = (me.xp || 0) / need;
-        bar(ctx, hx, hy - 16, tw, 10, frac, '#6ac8ff', '#2a78d0');
-        ctx.font = 'bold 10px "Nunito", system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#bfe4ff';
-        ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.6)';
-        const lbl = `Опыт · ур. ${me.xl || 1}  ${Math.floor(me.xp || 0)}/${need}`;
-        ctx.strokeText(lbl, hx + 4, hy - 23); ctx.fillText(lbl, hx + 4, hy - 23);
+        if (!wide) {
+          const need = AB.Sim.xpNeed(me.xl || 1), frac = (me.xp || 0) / need;
+          bar(ctx, hx, hy - 16, tw, 10, frac, '#6ac8ff', '#2a78d0');
+          ctx.font = 'bold 10px "Nunito", system-ui'; ctx.textAlign = 'left'; ctx.fillStyle = '#bfe4ff';
+          ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.6)';
+          const lbl = `Опыт · ур. ${me.xl || 1}  ${Math.floor(me.xp || 0)}/${need}`;
+          ctx.strokeText(lbl, hx + 4, hy - 23); ctx.fillText(lbl, hx + 4, hy - 23);
+        }
         if (me.aq > 0 && me.ao) {
           const bl = 0.6 + Math.sin(performance.now() / 140) * 0.4;
-          const bx = hx + tw + 10, by = hy + 4;
+          const bx = wide ? hx + tw - 150 : hx + tw + 10, by = wide ? hy - 56 : hy + 4;
           ctx.globalAlpha = bl; ctx.fillStyle = '#6ac8ff'; roundRect(ctx, bx, by, 150, 50, 10); ctx.fill(); ctx.globalAlpha = 1;
           ctx.fillStyle = '#081420'; ctx.textAlign = 'center'; ctx.font = 'bold 13px "Nunito", system-ui'; ctx.fillText(`+${me.aq} ${me.ao && me.ao[0].gift ? "дар рывка" : me.ao && me.ao.some(o => o.mast) ? "мастерство" : "боевой навык"}`, bx + 75, by + 18);
           ctx.font = '600 11px "Nunito", system-ui'; ctx.fillText('K или клик — выбрать', bx + 75, by + 35);
@@ -3358,7 +3426,7 @@
         // кнопка «+» для рассветных умений: игра идёт, меню открывается по клику
         if (ui && ui.lvPlus > 0) {
           const bl = 0.6 + Math.sin(performance.now() / 140) * 0.4;
-          const bx = hx - 160, by = hy + 4;
+          const bx = wide ? hx : hx - 160, by = wide ? hy - 56 : hy + 4;
           ctx.globalAlpha = bl; ctx.fillStyle = '#ffd24a'; roundRect(ctx, bx, by, 150, 50, 10); ctx.fill(); ctx.globalAlpha = 1;
           ctx.fillStyle = '#1a1206'; ctx.textAlign = 'center'; ctx.font = 'bold 13px "Nunito", system-ui'; ctx.fillText(`+${ui.lvPlus} умение`, bx + 75, by + 18);
           ctx.font = '600 11px "Nunito", system-ui'; ctx.fillText('клик — выбрать', bx + 75, by + 35);
@@ -3380,10 +3448,15 @@
       hints.push(['Tab', 'Сборка']);
       hints.push(['I', (me.wd && me.wd.length) ? `Снаряжение (${me.wd.length})` : 'Снаряжение']);
       ctx.font = '600 12px "Nunito", system-ui, sans-serif';
+      if (wide) {
+        const keep = ui.mobPanel === 'build' ? ['T','Y','G','H'] : ['E','F','U','K','Tab'];
+        for (let i = hints.length-1; i >= 0; i--) if (!keep.includes(hints[i][0])) hints.splice(i,1);
+        if (me.aq || ui.lvPlus || ui.hoverSlot >= 0) hints.length = 0;
+      }
       // раскладка подсказок в 1–2 строки между рюкзаком и миникартой
       const kwOf = (k) => { ctx.font = 'bold 11px system-ui'; const w = Math.max(16, ctx.measureText(k).width + 8); ctx.font = '600 12px "Nunito", system-ui, sans-serif'; return w; };
       const hw = (h) => ctx.measureText(h[1]).width + 24 + kwOf(h[0]);
-      const left = 330, right = SW - cfg.MINIMAP_SIZE - 40, maxW = right - left, hy2 = hy - 22;
+      const left = 330, right = SW - cfg.MINIMAP_SIZE - 40, maxW = right - left, hy2 = hy + (wide ? 11 : -22);
       const rows = [[]]; let rw = 0;
       hints.forEach(h => { const w2 = hw(h); if (rw + w2 > maxW && rows[rows.length - 1].length) { rows.push([]); rw = 0; } rows[rows.length - 1].push(h); rw += w2; });
       rows.forEach((row, ri) => {
@@ -3401,7 +3474,12 @@
       });
     }
     // --- миникарта
-    minimap(ctx, G, me, SW, SH);
+    if (wide) {
+      const full = ui.mobPanel === 'map', sz = full ? Math.min(SH - 275, SW * .4) : cfg.MINIMAP_SIZE;
+      const x = SW - sz - 20, y = SH - sz - 20;
+      minimap(ctx, G, me, SW, SH, { x, y, sz, radar: !full });
+      R.clicks.unshift({ x: x*k, y: y*k, w: sz*k, h: sz*k, c:'m:panel', v:'map' });
+    } else minimap(ctx, G, me, SW, SH);
     // --- сообщения
     const boss = G.monsters.find(m => m.boss);
     let toastY = 90;
@@ -3740,20 +3818,35 @@
     mini.t -= 1 / 60;
     if (mini.dirty && mini.t <= 0) { mini.ctx.putImageData(mini.img, 0, 0); mini.dirty = false; mini.t = 0.3; }
     const x = opt ? opt.x : SW - sz - 18, y = opt ? opt.y : SH - sz - 18, cx = x + sz / 2, cy = y + sz / 2;
-    panel(ctx, x - 6, y - 6, sz + 12, sz + 12, 14);
-    ctx.save(); roundRect(ctx, x, y, sz, sz, 10); ctx.clip();
-    ctx.imageSmoothingEnabled = false;
-    ctx.drawImage(mini.cv, x, y, sz, sz);
+    const radar = opt && opt.radar;
+    const sc = sz / (radar ? 28 * W.T : W.size);
+    const ox = radar ? cx - me.x * sc : x, oy = radar ? cy - me.y * sc : y;
+    const P = (wx, wy) => [ox + wx * sc, oy + wy * sc];
+    ctx.save();
+    if (radar) {
+      S().circle(ctx, cx, cy, sz/2 + 9, '#040d1bed');
+      S().circle(ctx, cx, cy, sz/2 + 3, '#385478');
+      S().circle(ctx, cx, cy, sz/2, '#0f2436'); ctx.clip();
+    } else {
+      panel(ctx, x - 6, y - 6, sz + 12, sz + 12, 14);
+      roundRect(ctx, x, y, sz, sz, 10); ctx.clip();
+    }
+    ctx.imageSmoothingEnabled = !!radar;
+    if (radar) ctx.drawImage(mini.cv, me.x/W.T - 14, me.y/W.T - 14, 28, 28, x, y, sz, sz);
+    else ctx.drawImage(mini.cv, x, y, sz, sz);
     ctx.imageSmoothingEnabled = true;
-    const sc = sz / W.size;
-    const P = (wx, wy) => [x + wx * sc, y + wy * sc];
+    if (radar) {
+      ctx.fillStyle = '#031c38a1'; ctx.fillRect(x,y,sz,sz);
+      ctx.strokeStyle = '#9bdeff26'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.arc(cx,cy,sz/4,0,TAU); ctx.stroke();
+    }
     for (const s of W.sites) {
       if (!R.isExplored(W, s.x, s.y)) continue;
       const [px, py] = P(s.x, s.y);
       ctx.fillStyle = '#140c08'; ctx.fillRect(px - 4, py - 3, 8, 6);
       ctx.fillStyle = s.opened ? '#6d6a60' : ((C().SITE_KINDS[s.kind] || {}).color || '#ffd24a'); ctx.fillRect(px - 3, py - 2, 6, 4);
     }
-    { const FR = AB.Sim.fowRadius(G); if (FR < Infinity) { const [tx, ty] = P(W.camp.x, W.camp.y); ctx.fillStyle = 'rgba(12,16,24,0.55)'; ctx.beginPath(); ctx.rect(x, y, sz, sz); ctx.arc(tx, ty, FR * sc, 0, TAU); ctx.fill('evenodd'); ctx.strokeStyle = 'rgba(150,190,230,0.85)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(tx, ty, FR * sc, 0, TAU); ctx.stroke(); } }
+    if (!radar) { const FR = AB.Sim.fowRadius(G); if (FR < Infinity) { const [tx, ty] = P(W.camp.x, W.camp.y); ctx.fillStyle = 'rgba(12,16,24,0.55)'; ctx.beginPath(); ctx.rect(x, y, sz, sz); ctx.arc(tx, ty, FR * sc, 0, TAU); ctx.fill('evenodd'); ctx.strokeStyle = 'rgba(150,190,230,0.85)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(tx, ty, FR * sc, 0, TAU); ctx.stroke(); } }
     { const [tx, ty] = P(W.camp.x, W.camp.y); ctx.strokeStyle = 'rgba(255,210,120,0.8)'; ctx.lineWidth = 1.2; ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(tx, ty, AB.Sim.territory(G) * sc, 0, TAU); ctx.stroke(); ctx.setLineDash([]); }
     for (const f of G.fires) { if (f.town !== undefined) continue; const [px, py] = P(f.x, f.y); S().circle(ctx, px, py, 3, f.fuel > 0 ? '#ff9a2a' : '#555'); }
     for (const tn of (W.towns || [])) { // поселения: домик с флажком
@@ -3764,9 +3857,28 @@
     if (G.merchant) { const [px, py] = P(G.merchant.x, G.merchant.y); S().circle(ctx, px, py, 4.5, '#000'); S().circle(ctx, px, py, 3.5, '#ffd24a'); }
     for (const st of G.structs) { const [px, py] = P(st.x, st.y); ctx.fillStyle = st.kind === 'turret' ? '#ffb23a' : '#d08aff'; ctx.fillRect(px - 1.5, py - 1.5, 3, 3); }
     for (const m of G.monsters) if (m.boss) { const [px, py] = P(m.x, m.y); S().circle(ctx, px, py, 5, '#000'); S().circle(ctx, px, py, 4, '#ff3a2a'); }
+    if (radar) {
+      // Не выдаём позиции за пределами обзора и за непрозрачными препятствиями.
+      const sight = AB.visionRadius(R.w, R.h, G.nightF) * (R.wxVis || 1) / R.zoom;
+      for (const m of G.monsters) {
+        if (m.dying || m.boss || AB.dist2(m.x,m.y,me.x,me.y) > sight*sight) continue;
+        if (!R.isExplored(W,m.x,m.y) || !AB.losClear(G,me.x,me.y,m.x,m.y)) continue;
+        const [px,py] = P(m.x,m.y);
+        S().circle(ctx,px,py,3.8,'#310f20'); S().circle(ctx,px,py,2.7,'#ff424d');
+      }
+    }
     // лагерь
     const [kx, ky] = P(W.camp.x, W.camp.y);
+    if (radar) {
+      ctx.save();
+      const dist = Math.hypot(kx-cx,ky-cy);
+      if (dist > sz/2 - 17) {
+        const f = (sz/2-17)/dist;
+        ctx.translate((kx-cx)*(f-1),(ky-cy)*(f-1));
+      }
+    }
     ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.moveTo(kx, ky - 7); ctx.lineTo(kx - 6, ky - 1); ctx.lineTo(kx + 6, ky - 1); ctx.fill(); ctx.fillRect(kx - 4, ky - 1, 8, 6);
+    if (radar) ctx.restore();
     for (const p of G.players) {
       if (p.dead) continue;
       const [px, py] = P(p.x, p.y);

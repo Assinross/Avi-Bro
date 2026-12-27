@@ -394,6 +394,7 @@
       if (App.state !== 'play') return;
       if (k === 'Tab') { e.preventDefault(); if (!e.repeat) toggleBuild(); return; }
       if (k === 'KeyI' && !e.repeat && !App.paused) { toggleGear(); return; }
+      if (k === 'Escape' && !App.touch && App.mobPanel && !App.buildMode) { App.mobPanel = null; return; }
       if (k === 'Escape') { if (App.showGear) { toggleGear(); return; } if (App.buildMode) { App.buildMode = null; return; } if (App.lvOpen) { App.lvOpen = false; App.lvSig = null; return; } const me0e = App.me(); if (me0e && me0e.ao && !me0e.offers && !App.abDefer) { App.abDefer = true; App.lvSig = null; return; } if (App.selRef) { App.selRef = null; return; } togglePause(); return; }
       if (App.paused) return;
       App.keys.add(k);
@@ -636,7 +637,7 @@
     if (c.c === 'eat' && !c.v) { command('eat'); return; }
     if (c.c === 'buildmode') {
       App.buildMode = (App.buildMode === c.v) ? null : c.v;
-      if (App.touch) App.mobPanel = null; // на телефоне панель прячем, чтобы коснуться земли
+      if (App.touch || AB.Hardcore.on()) App.mobPanel = null; // на телефоне панель прячем, чтобы коснуться земли
       if (App.buildMode && !App.touch) AB.FX.toast('Режим стройки: клик по земле — построить, ПКМ/Esc — отмена', '#ffe7a8');
       return;
     }
