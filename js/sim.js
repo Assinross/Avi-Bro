@@ -14,7 +14,7 @@
   const eliteK = () => (C().BOSS_SIZE || 1) / (C().MONSTER_SIZE || 1);
   const rnd = Math.random;
 
-  const Sim = AB.Sim = {};
+  const Sim = AB.Sim = {}, H = AB.Hardcore;
 
   Sim.create = function (seed, mode, wg) {
     const cfg = C();
@@ -35,6 +35,14 @@
     };
     AB.WX = Sim.wxDef('clear');
     G.tstock = {}; if (mode !== 'guest') Sim.restockTowns(G);
+    if (H.on()) {
+      W.lamps = W.decor.filter(d => d.kind === 'torch');
+      W.lamps.forEach((d, i) => d.bit = 1 << i);
+      W.decor.push({ kind: 'hunt', x: W.camp.x + 113, y: W.camp.y - 42 });
+      W.decor.push({ kind: 'pennant', x: W.camp.x + 102, y: W.camp.y + 105 });
+      W.decor.push({ kind: 'pennant', x: W.camp.x - 113, y: W.camp.y + 125 });
+      G.lit = 0;
+    }
     W.G = G; // для столкновений со зданиями
     W.treeBase = W.trees.length; // деревья с id >= treeBase - выросшие побеги (их нет в мире из зерна)
     if (mode !== 'guest') Sim.spawnGuards(G);
@@ -330,7 +338,7 @@
     const cfg = C();
     const s = (p.st && p.st.speed) || 0;
     const slow = p.slowT > 0 ? 1 - (p.slowPct || 0) / 100 : 1;
-    return cfg.PLAYER_SPEED * cfg.MOVE_SPEED_MULT * Math.max(0.4, 1 + s / 100) * slow * (AB.WX ? AB.WX.speed : 1) * (p.run ? (cfg.RUN_SPEED_MULT || 1) : 1);
+    return cfg.PLAYER_SPEED * (H.on() ? cfg.HARDCORE.speed : 1) * cfg.MOVE_SPEED_MULT * Math.max(0.4, 1 + s / 100) * slow * (AB.WX ? AB.WX.speed : 1) * (p.run ? (cfg.RUN_SPEED_MULT || 1) : 1);
   };
   AB.movePlayer = function (W, p, dx, dy, dt) {
     if (p.dead) return;
@@ -374,6 +382,7 @@
     }
     updateWeather(G, dt);
     updatePlayers(G, dt);
+    if (H.on() && G.isNight) H.lamps(G);
     updateStructs(G, dt);
     updateMonsters(G, dt);
     updateDeer(G, dt);
@@ -390,7 +399,10 @@
   function onNight(G) {
     const cfg = C();
     if (G.merchant) { G.merchant = null; G.players.forEach(p => p.mo = []); Sim.msg(G, 'Торговец ушёл до следующего визита', -1, '#c8b890'); }
-    Sim.msg(G, `Ночь ${G.day}. Держитесь у костра!`, -1, '#9fb8ff');
+    if (H.on()) {
+      G.lit = 0; G.waveEnd = 0;
+      Sim.msg(G, 'Ночь ' + G.day + '. Подойди к голубому фонарю за лечением!', -1, '#9fdcff');
+    } else Sim.msg(G, `Ночь ${G.day}. Держитесь у костра!`, -1, '#9fb8ff');
     Sim.fx(G, { k: 'snd', s: 'night' });
     G.monsters.forEach(m => { if (!m.guard) m.hunter = true; });
     G.players.forEach(p => { p.swl = p.st.secondWind || 0; });
@@ -634,6 +646,7 @@
     if (!noShare && Sim.activeCount(G) > 1) for (const o of G.players) if (o !== p && !o.left) Sim.gainXp(G, o, v * C().XP_SHARE, true);
     while (p.xp >= Sim.xpNeed(p.xl)) {
       p.xp -= Sim.xpNeed(p.xl); p.xl++;
+      if (H.on() && C().HARDCORE.ranks.includes(p.xl)) Sim.msg(G, C().HARDCORE.moves[p.prof].name + ': растут урон и дальность!', p.id, '#8ef5e1');
       if (Sim.abCanGrow(p)) { p.aq++; Sim.fx(G, { k: 'xplvl', x: p.x, y: p.y, pid: p.id, n: p.xl, m: Sim.abMaxed(p) ? 1 : 0 }); }
     }
     Sim.ensureAbOffers(G, p);
@@ -656,7 +669,8 @@
     o = o || {};
     dmg *= markMult(G, m, o.mk || o.src) * (cfg.PLAYER_DAMAGE_MULT || 1);
     // промах по движущейся цели: смещающийся монстр может уйти от удара/снаряда
-    if (!o.noProc && o.p && (o.src === 'weapon' || o.src === 'meteor' || o.src === 'turret' || o.src === 'cannon' || o.src === 'drone')) {
+    if (H.on() && m.rec > 0 && o.p) { dmg *= cfg.HARDCORE.counter; o.crit = true; }
+    if (!H.on() && !o.noProc && o.p && (o.src === 'weapon' || o.src === 'meteor' || o.src === 'turret' || o.src === 'cannon' || o.src === 'drone')) {
       const MM = cfg.MISS_MOVE, sp = Math.hypot(m.vx || 0, m.vy || 0);
       if (sp > MM.from && rnd() * 100 < Math.min(MM.cap, (sp - MM.from) / MM.div * 100)) { Sim.fx(G, { k: 'miss', x: m.x, y: m.y - m.r }); return; }
     }
@@ -724,6 +738,7 @@
     }
     if (!m.boss) G.tele = G.tele.filter(t => t.owner !== m.id);
     G.stats.kills++;
+    if (H.on() && !m.nodrop && m.sum === undefined) H.reward(G);
     if (m.boss) { bossReward(G, m); return; }
     if (m.nodrop) { if (p && p.st.killHeal > 0 && !p.dead) p.hp = Math.min(p.mhp, p.hp + p.st.killHeal); return; } // подмога босса: без добычи
     const luck = p ? p.st.luck : 0;
@@ -781,12 +796,17 @@
   function damagePlayer(G, p, dmg, src, pure) { // pure - урон мимо брони, уклонения, щита и множителя сложности (олень)
     if (p.dead) return;
     const cfg = C(), st = p.st;
+    if (H.on() && p.hp > 0 && (p.evadeEnd > G.clock || p.graceEnd > G.clock)) return;
     if (!pure) {
     if (st.dodge > 0 && rnd() * 100 < Math.min(cfg.DODGE_CAP, st.dodge)) { Sim.fx(G, { k: 'dodge', x: p.x, y: p.y }); return; }
     const a = st.armor || 0;
     dmg *= cfg.MONSTER_DAMAGE_MULT || 1;
     dmg *= a >= 0 ? cfg.ARMOR_K / (cfg.ARMOR_K + a) : (cfg.ARMOR_K - a) / cfg.ARMOR_K;
     if (p.sh > 0) { const ab = Math.min(p.sh, dmg); p.sh -= ab; dmg -= ab; if (dmg <= 0.01) { Sim.fx(G, { k: 'block', x: p.x, y: p.y }); return; } }
+    }
+    if (H.on()) {
+      dmg = Math.min(dmg, p.mhp * cfg.HARDCORE.hitLimit);
+      p.graceEnd = G.clock + cfg.HARDCORE.grace;
     }
     p.hp -= dmg;
     if (AB.Survival.on(G)) AB.Survival.onPlayerHit(G, p, dmg, src); // Выживание: вампир лечится, ледяной замедляет
@@ -999,7 +1019,7 @@
         if (d < cfg.AXE_RANGE && d < bd) { bd = d; tree = t; }
       }
       if (tree) {
-        p.chopCd = cfg.AXE_COOLDOWN;
+        p.chopCd = H.on() ? cfg.HARDCORE.chopCd : cfg.AXE_COOLDOWN;
         p.sw = 0.3; p.sk = 'axe'; p.sa = Math.atan2(tree.y - p.y, tree.x - p.x);
         tree.hp -= Sim.axeDmg(p, G); tree.shake = 0.35; if (G.W.treeAct) G.W.treeAct.add(tree);
         G.treeDirty.add(tree.id);
@@ -1069,6 +1089,7 @@
       if (m.dying) continue;
       const d = AB.dist2(x, y, m.x, m.y);
       if (d > range * range) continue;
+      if (H.on() && m.guard && m.st !== 'chase' && d > C().HARDCORE.sight ** 2) continue;
       cands.push({ m, d, mk: !!(preferMarked && m.mark > 0) });
     }
     cands.sort((a, b) => a.mk !== b.mk ? (a.mk ? -1 : 1) : a.d - b.d);
@@ -1272,6 +1293,11 @@
   // Варианты при повышении уровня опыта: новые навыки (пока их меньше ABILITY_MAX) и улучшения взятых
   Sim.makeAbOffers = function (G, p) {
     const cfg = C(), out = [];
+    if (H.on()) {
+      const have = p.gifts || [];
+      if (cfg.HARDCORE.gifts.filter(lv => lv <= p.xl).length > have.length)
+        return Object.keys(cfg.HARDCORE.paths).filter(id => !have.includes(id)).map(id => ({ id, gift: 1 }));
+    }
     const cand = [];
     if (Sim.abLearned(p) < cfg.ABILITY_MAX) cfg.ABILITIES.filter(d => !d.start && d.prof === p.prof && !p.ab.some(a => a.id === d.id)).forEach(d => cand.push({ id: d.id, lv: 1, iron: 0, w: 1 }));
     p.ab.forEach(a => { if (a.lv < cfg.ABILITY_MAX_LEVEL) cand.push({ id: a.id, lv: a.lv + 1, iron: Sim.abIron(a.lv + 1), w: 2.2 }); });
@@ -1296,7 +1322,7 @@
   };
   // Сменить варианты боевого навыка за монеты (цена как у умений: 30 → 50 → 70)
   function rerollAbility(G, p) {
-    if (!p.ao) return;
+    if (!p.ao || p.ao.some(o => o.gift)) return;
     const cost = AB.Skills.rerollPrice(p.arr);
     if ((G.coins || 0) < cost) { Sim.msg(G, `Сменить варианты: нужно ${cost} $ (в казне ${Math.floor(G.coins || 0)})`, p.id, '#ff9d7a'); return; }
     const old = JSON.stringify(p.ao);
@@ -1308,6 +1334,13 @@
   function pickAbility(G, p, i) {
     const o = p.ao && p.ao[i];
     if (!o) return;
+    if (o.gift && H.on()) {
+      p.gifts = (p.gifts || []).concat(o.id);
+      p.ao = null;
+      Sim.fx(G, { k: 'skill', x: p.x, y: p.y, pid: p.id, s: C().HARDCORE.paths[o.id].name, t: 3 });
+      Sim.ensureAbOffers(G, p); // дополнительный выбор не тратит обычный
+      return;
+    }
     if (o.mast) { // бонус мастерства
       const d = (C().MASTERY || []).find(q => q.id === o.id); if (!d) return;
       p.mast = p.mast || {}; p.mast[o.id] = (p.mast[o.id] || 0) + 1;
@@ -1649,11 +1682,13 @@
       if (m.boss) { bossAI(G, m, dt); continue; }
       const np = nearestPlayer(G, m.x, m.y);
       m.spCd -= dt;
+      if (H.on() && (m.wu > 0 || m.rec > 0)) { H.melee(G, m, dt); continue; }
       if (m.sp) { specialStep(G, m, dt); continue; }
       const frozen = AB.Survival.on(G) && (m.wu > 0 || m.rec > 0); // Выживание: замах/восстановление - монстр стоит
       let tx = null, ty = null, sp = m.speed * (m.slowT > 0 ? 1 - m.slowPct / 100 : 1) * (AB.WX ? AB.WX.speed * AB.WX.monSpeed : 1) * (frozen ? 0 : 1);
       let sight = def.sight * (G.isNight ? 1.3 : 1) * (AB.WX ? AB.WX.sight : 1);
       if (m.hunter) sight = 1200;
+      if (H.on() && m.guard && m.st !== 'chase') sight = Math.min(sight, cfg.HARDCORE.sight);
       if (m.guard) {
         const hd = AB.dist(m.x, m.y, m.home.x, m.home.y);
         if (m.st === 'return') { if (hd < 60) m.st = 'idle'; }
@@ -1766,8 +1801,13 @@
       if (np && m.st === 'chase' && !def.ranged) {
         if (AB.Survival.on(G)) AB.Survival.tryAttack(G, m, np, dt); // Выживание: замах, удар по позе (js/survival.js)
         else if (np.d < m.r + cfg.PLAYER_RADIUS + 8 && m.atkCd <= 0) {
-          m.atkCd = def.attackCd; m.atk = 0.25; m.chaseT = 0;
-          damagePlayer(G, np.p, m.dmg, m);
+          if (H.on()) {
+            m.hd = m.a = Math.atan2(np.p.y - m.y, np.p.x - m.x);
+            m.wu = m.wuMax = m.es || m.type === 'brute' || m.type === 'bear' ? cfg.HARDCORE.heavyWind : cfg.HARDCORE.wind;
+          } else {
+            m.atkCd = def.attackCd; m.atk = 0.25; m.chaseT = 0;
+            damagePlayer(G, np.p, m.dmg, m);
+          }
         }
         if (m.dead) continue;
       }
@@ -2006,7 +2046,7 @@
         const src = G.monsters.find(m => m.id === t.owner);
         for (const p of G.players) if (!p.dead && inShape(t, p.x, p.y, C().PLAYER_RADIUS * 0.6)) {
           damagePlayer(G, p, t.dmg, src);
-          if (t.slow) { if (!(p.slowT > 0)) Sim.msg(G, `${t.sn || 'Паутина'}: скорость снижена`, p.id, '#dfe8ee'); p.slowT = t.slowTime; p.slowPct = t.slow; }
+          if (t.slow && !(H.on() && p.evadeEnd > G.clock)) { if (!(p.slowT > 0)) Sim.msg(G, `${t.sn || 'Паутина'}: скорость снижена`, p.id, '#dfe8ee'); p.slowT = t.slowTime; p.slowPct = t.slow; }
         }
         for (const s of G.structs) if (inShape(t, s.x, s.y, s.r)) s.hp -= t.dmg * 0.7;
       }
@@ -2474,6 +2514,7 @@
     G.spawnT -= dt;
     if (G.spawnT > 0) return;
     G.spawnT = G.isNight ? cfg.SPAWN_INTERVAL_NIGHT : cfg.SPAWN_INTERVAL_DAY;
+    if (H.on()) G.spawnT = G.isNight ? cfg.HARDCORE.nightSpawn : cfg.HARDCORE.daySpawn;
     const roamers = G.monsters.filter(m => !m.guard && !m.boss && m.sum === undefined).length;
     const coop = Sim.activeCount(G) > 1 ? cfg.COOP_MONSTER_MULT : 1;
     const max = G.isNight ? Math.min(cfg.NIGHT_MONSTERS_CAP, Math.round((cfg.NIGHT_MAX_MONSTERS + (G.day - 1) * cfg.NIGHT_MONSTERS_PER_NIGHT) * coop)) : Math.round(cfg.DAY_MAX_MONSTERS * coop);
@@ -2498,7 +2539,13 @@
       let r = rnd() * table.reduce((s, e) => s + e.weight, 0), k = 0;
       while (r > table[k].weight) { r -= table[k].weight; k++; }
       const type = table[Math.min(k, table.length - 1)].type;
-      const n = type === 'spider' ? 3 : 1;
+      let n = type === 'spider' ? 3 : 1;
+      if (H.on() && G.isNight && !(G.waveEnd > G.clock)) {
+        G.waveEnd = G.clock + cfg.HARDCORE.wave;
+        n = Math.min(max - roamers, cfg.HARDCORE.pack);
+        const dir = ['востока', 'юго-востока', 'юга', 'юго-запада', 'запада', 'северо-запада', 'севера', 'северо-востока'][Math.round(a * 8 / TAU) % 8];
+        if (n > 1) Sim.msg(G, 'Стая с ' + dir + '!', p.id, '#ff997c');
+      }
       for (let j = 0; j < n; j++) {
         const m = Sim.spawnMonster(G, type, x + j * 14, y + (j % 2) * 12, false, depth);
         if (G.isNight) m.hunter = true;
@@ -2532,6 +2579,7 @@
     const p = G.players.find(q => q.id === pid);
     if (!p || G.over) return;
     if (p.dead && c !== 'pick' && c !== 'apick') return; // мёртвый ничего не тратит и не строит
+    if (H.on() && (c === 'dash' || c === 'moveSkill')) { H.action(G, p, c, x); return; }
     if (c === 'pick') { AB.Skills.pick(G, p, x | 0); return; }
     if (c === 'apick') { pickAbility(G, p, x | 0); return; }
     if (c === 'reroll') { AB.Skills.reroll(G, p); return; }
@@ -2939,16 +2987,17 @@
     const refresh = G.pxT >= (C().NET_PX_REFRESH || 5) * (C().NET_SNAPSHOT_HZ || 15);
     if (refresh) G.pxT = 0;
     const s = {
-      t: 's', c: G.clock, o: G.over, k: G.stats.kills, fl: G.fireLevel, nb: G.nextBoss,
+      t: 's', c: G.clock, hunt: G.hunt, lit: G.lit, o: G.over, k: G.stats.kills, fl: G.fireLevel, nb: G.nextBoss,
       p: G.players.map(p => {
         const o = {
           id: p.id, x: r1(p.x), y: r1(p.y), a: r1(p.a), hp: r1(p.hp), mh: r1(p.mhp), f: r1(p.food), d: p.dead ? 1 : 0, rs: r1(p.rs),
           sw: r1(p.sw), sk: p.sk, sa: r1(p.sa), tp: p.tp, h: r1(p.hurt), mv: p.moving ? 1 : 0,
           abt: p.ab.map(a => r1(Math.max(0, (p.abT && p.abT[a.id]) || 0))), xp: r1(p.xp), arr: p.arr || 0, sh: Math.round(p.sh || 0), lf: p.left ? 1 : 0, sl: p.slowT > 0 ? p.slowPct : 0,
         };
+        if (H.on()) { o.dashEnd = p.dashEnd; o.moveEnd = p.moveEnd; o.comboEnd = p.comboEnd; }
         // редко меняющееся (инвентарь, умения, снаряжение, предложения) - только при изменении и раз в NET_PX_REFRESH с
         const px = {
-          n: p.name, pr: p.prof, inv: p.inv, ab: p.ab.map(a => [a.id, a.lv, (a.mods || []).join(','), a.pwBonus || 0]), xl: p.xl, aq: p.aq, ao: p.ao, ms: p.mast || {},
+          n: p.name, pr: p.prof, gifts: p.gifts, inv: p.inv, ab: p.ab.map(a => [a.id, a.lv, (a.mods || []).join(','), a.pwBonus || 0]), xl: p.xl, aq: p.aq, ao: p.ao, ms: p.mast || {},
           mo: p.mo || [], ax: p.axe || 1, pk: p.pick || 0, bu: p.bagUp || 0, mg: p.mgBought || {}, lv: p.level, q: p.queue, of: p.offers, sks: p.skills.map(q => q.id + ':' + q.tier + ':' + (q.sup || 0)), st: stCompact(p.st), rr: p.rr, swl: p.swl, eq: p.eq || {}, wd: p.wd || [],
         };
         const js = JSON.stringify(px);
@@ -2957,7 +3006,7 @@
       }),
       m: G.monsters.filter(m => m.boss || near(m)).map(m => [m.id, MON_TYPES.indexOf(m.type), r1(m.x), r1(m.y), r1(m.a), Math.round(m.hp), Math.round(m.maxHp), m.hurt > 0 ? 1 : 0,
         (m.guard ? 1 : 0) | (m.hunter ? 2 : 0) | (m.st === 'chase' ? 4 : 0) | ((m.atk || 0) > 0 ? 8 : 0) | (m.burn ? 16 : 0) | (m.slowT > 0 ? 32 : 0) | (m.act ? 64 : 0) | (m.mark > 0 ? 128 : 0) | (m.nodrop ? 256 : 0),
-        m.dying > 0 ? r1(m.dying) : 0, m.act ? m.act.k : 0, m.es ? [Math.round(m.es * 100) / 100, m.en] : 0, m.lv || 1, m.site >= 0 ? m.site : -1, m.aff ? m.aff.join(',') : 0, m.wu > 0 ? (m.sup ? 2 : 1) : 0]),
+        m.dying > 0 ? r1(m.dying) : 0, m.act ? m.act.k : 0, m.es ? [Math.round(m.es * 100) / 100, m.en] : 0, m.lv || 1, m.site >= 0 ? m.site : -1, m.aff ? m.aff.join(',') : 0, H.on() ? (m.stunT > 0 ? -2 : m.rec > 0 ? -1 : m.wu > 0 ? Math.ceil(100 * m.wu / m.wuMax) : 0) : m.wu > 0 ? (m.sup ? 2 : 1) : 0]),
       pr: G.projs.map(p => [p.id, p.k, r1(p.x), r1(p.y), Math.round(p.vx), Math.round(p.vy), Math.round(p.d0 || 0)]),
       ep: G.eprojs.map(e => [r1(e.x), r1(e.y), Math.round(e.vx), Math.round(e.vy), e.lk || 0]),
       te: G.tele.map(t => [t.sh, r1(t.x), r1(t.y), t.r || 0, r1(t.a || 0), t.len || 0, t.w || 0, Math.round(t.t / t.dur * 100) / 100, t.fr]),
@@ -3002,7 +3051,7 @@
 
   Sim.applySnapshot = function (G, s, myId) {
     const W = G.W, cfg = C();
-    G.clock = s.c; G.stats.kills = s.k; G.nextBoss = s.nb;
+    G.clock = s.c; G.hunt = s.hunt; G.lit = s.lit; G.stats.kills = s.k; G.nextBoss = s.nb;
     if (s.fl !== G.fireLevel) { G.fireLevel = s.fl; Sim.onFireLevel(G); }
     if (s.wx) { G.wx = { id: s.wx[0], t: s.wx[1] }; AB.WX = Sim.wxDef(s.wx[0]); }
     if (s.ts) G.tstock = s.ts;
@@ -3015,12 +3064,13 @@
       const mine = sp.id === myId;
       if (!mine || sp.tp !== p.tp || sp.d) { p.tx = sp.x; p.ty = sp.y; if (mine || p.x === undefined) { p.x = sp.x; p.y = sp.y; } }
       if (!mine) { p.a = sp.a; p.moving = !!sp.mv; }
+      if (H.on()) { p.dashEnd = sp.dashEnd; p.moveEnd = sp.moveEnd; p.comboEnd = sp.comboEnd; }
       p.hp = sp.hp; p.mhp = sp.mh; p.food = sp.f; p.dead = !!sp.d; p.rs = sp.rs; p.left = !!sp.lf;
       p.sw = sp.sw; p.sk = sp.sk; p.sa = sp.sa; p.tp = sp.tp; p.hurt = sp.h;
       p.xp = sp.xp; p.arr = sp.arr || 0; p.sh = sp.sh; p.slowT = sp.sl ? 1 : 0; p.slowPct = sp.sl || 0;
       const x = sp.px; // редко меняющееся приходит, только когда изменилось
       if (x) {
-        p.name = x.n; p.prof = x.pr; p.inv = x.inv; p.ab = x.ab.map(a => ({ id: a[0], lv: a[1], mods: a[2] ? a[2].split(',') : [], pwBonus: a[3] || 0 })); p.xl = x.xl; p.aq = x.aq; p.ao = x.ao; p.mast = x.ms || {};
+        p.name = x.n; p.prof = x.pr; p.gifts = x.gifts; p.inv = x.inv; p.ab = x.ab.map(a => ({ id: a[0], lv: a[1], mods: a[2] ? a[2].split(',') : [], pwBonus: a[3] || 0 })); p.xl = x.xl; p.aq = x.aq; p.ao = x.ao; p.mast = x.ms || {};
         p.eq = x.eq || {}; p.wd = x.wd || []; p.mo = x.mo; p.axe = x.ax; p.pick = x.pk || 0; p.bagUp = x.bu; p.mgBought = x.mg; p.level = x.lv; p.queue = x.q; p.offers = x.of; p.rr = x.rr; p.swl = x.swl;
         p.skills = x.sks.map(q => { const a = q.split(':'); return { id: a[0], tier: +a[1], sup: +a[2] }; });
         const st = {}; AB.Skills.statKeys().forEach(k => st[k] = x.st[k] || 0); p.st = st;
@@ -3039,7 +3089,8 @@
       m.dying = a[9]; m.r = AB.monRadius(m.type); m.boss = AB.isBoss(m.type); m.lostT = m.lostT || 0;
       if (a[11]) { m.es = a[11][0]; m.en = a[11][1]; m.r *= m.es * eliteK(); m.guard = true; } else { m.es = 0; m.en = null; }
       m.lv = a[12] || 1; m.site = a[13] >= 0 ? a[13] : undefined;
-      m.aff = a[14] ? a[14].split(',') : null; m.svPose = a[15] || 0; // Выживание: аффиксы и замах для позы
+      if (H.on()) { m.wu = Math.max(0, a[15] || 0) / 100; m.wuMax = 1; m.rec = a[15] === -1 ? 1 : 0; m.stunT = a[15] === -2 ? 1 : 0; }
+      m.aff = a[14] ? a[14].split(',') : null; m.svPose = H.on() ? 0 : a[15] || 0; // Выживание: аффиксы и замах для позы
       return m;
     });
     G.projs = s.pr.map(a => ({ id: a[0], k: a[1], x: a[2], y: a[3], vx: a[4], vy: a[5], d0: a[6] || 0 }));

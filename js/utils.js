@@ -126,7 +126,7 @@ window.AB = window.AB || {};
   function merge(dst, src) { for (const k in src) { if (isObj(src[k]) && isObj(dst[k])) merge(dst[k], src[k]); else dst[k] = JSON.parse(JSON.stringify(src[k])); } }
   AB.DIFFS = {
     arcade: { name: (window.ARCADE && window.ARCADE.name) || 'Аркада', desc: (window.ARCADE && window.ARCADE.desc) || '' },
-    hardcore: { name: 'Хардкор', desc: 'Честная выживалка: меньше здоровья, монстры бьют больнее, голод сильнее.' },
+    hardcore: { name: 'Хардкор', desc: 'Охотьтесь ради лагеря. Shift - рывок, Q - приём профессии. После промаха враг уязвим.' },
     survival: { name: (window.SURVIVAL && window.SURVIVAL.name) || 'Выживание', desc: (window.SURVIVAL && window.SURVIVAL.desc) || 'Босс каждую ночь, монеты только с него. Одна жизнь.' },
   };
   AB.difficulty = 'hardcore';

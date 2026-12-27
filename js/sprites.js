@@ -591,6 +591,55 @@
     return { c, ox: bx * K, oy: by * K, k: K };
   }
 
+  // Силуэт сохраняем по альфа-каналу дерева. Отдельная текстура для Хардкора.
+  const forest = [], icons = {};
+  S.forestTree = function (v) {
+    if (forest[v]) return forest[v];
+    const src = S.trees[v];
+    if (!src) return null;
+    const c = AB.canvas(src.c.width, src.c.height), ctx = c.getContext('2d'), r = AB.rng(518 + v);
+    ctx.drawImage(src.c, 0, 0);
+    ctx.globalCompositeOperation = 'source-atop';
+    const g = ctx.createLinearGradient(0, 0, c.width, c.height);
+    g.addColorStop(0, '#ffdc6b18'); g.addColorStop(0.65, '#07343868'); g.addColorStop(1, '#12172838');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, c.width, c.height);
+    for (let i = 0; i < 205; i++) {
+      const x = r() * c.width, y = r() * (src.oy - 18), a = (x < src.ox ? -1 : 1) * (0.25 + r() * 0.9);
+      const col = r() < 0.26 ? '#e5eb875c' : r() < 0.5 ? '#85c05260' : '#052d32a1';
+      for (let j = -1; j <= 1; j++) {
+        const px = x + j * 3, py = y - Math.abs(j) * 2;
+        ell(ctx, px, py + 1.4, 1.7, 3.2, '#09212e47', a + j * 0.38);
+        ell(ctx, px, py, 1.6, 3, col, a + j * 0.38);
+      }
+    }
+    return (forest[v] = { ...src, c });
+  };
+
+  S.giftIcon = function (id, color) {
+    if (icons[id]) return icons[id];
+    const c = AB.canvas(128, 128), ctx = c.getContext('2d');
+    c.style.width = c.style.height = '58px'; c.style.alignSelf = 'center';
+    ctx.translate(64, 64); ctx.lineJoin = ctx.lineCap = 'round';
+    const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 57);
+    g.addColorStop(0, color); g.addColorStop(1, '#0c162b');
+    circle(ctx, 0, 0, 59, '#091528'); circle(ctx, 0, 0, 54, g);
+    ctx.lineWidth = 4; ctx.strokeStyle = color; ctx.stroke();
+    ctx.strokeStyle = '#fbfffe'; ctx.lineWidth = 5;
+    if (id === 'spark') {
+      ctx.beginPath(); ctx.moveTo(13, -43); ctx.lineTo(-27, 6); ctx.lineTo(-4, 5); ctx.lineTo(-12, 43); ctx.lineTo(27, -7); ctx.lineTo(5, -6); ctx.closePath();
+      ctx.fillStyle = '#faf4ff'; ctx.fill(); ctx.strokeStyle = '#422771'; ctx.lineWidth = 3; ctx.stroke();
+    } else {
+      const ice = id === 'frost', n = ice ? 6 : 12;
+      for (let i = 0; i < n; i++) {
+        ctx.rotate(TAU / n); ctx.beginPath(); ctx.moveTo(0, ice ? 0 : 25); ctx.lineTo(0, 41 - (ice ? 0 : i % 2 * 7));
+        if (ice) { ctx.moveTo(-11, 30); ctx.lineTo(0, 19); ctx.lineTo(11, 30); }
+        ctx.stroke();
+      }
+      circle(ctx, 0, 0, ice ? 9 : 18, '#fffcee');
+    }
+    return (icons[id] = c);
+  };
+
   S.init = function () {
     S.trees = []; for (let v = 0; v < 16; v++) S.trees.push(makeTree(v)); // 12-13 берёзы, 14-15 сосны
     S.stump = makeStump();

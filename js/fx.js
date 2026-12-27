@@ -93,6 +93,25 @@
         if (!minor) Sound.play('hit', near);
         break;
       }
+      case 'combo':
+        FX.text(ev.x, ev.y - 36, 'Связка!', '#ffdb72', true);
+        burst(ev.x, ev.y, 14, ['#ffe695', '#ffffff'], 100, { type: 'spark', life: 0.6 }); break;
+      case 'volley':
+      case 'quake':
+        FX.add({ ...ev, t: ev.k, z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: ev.k === 'volley' ? 0.29 : 0.48 });
+        Sound.play(ev.k === 'volley' ? 'bow' : 'boom', near); break;
+      case 'lamp':
+        FX.add({ t: 'ring', x: ev.x, y: ev.y, z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: 0.55, size: ev.r, c: '#84ffec' });
+        burst(ev.x, ev.y, 26, ['#8ff5ff', '#fff3b5'], 155, { type: 'spark', g: 0 });
+        Sound.play('chest', near); break;
+      case 'dash':
+        FX.add({ t: 'beam', x: ev.x, y: ev.y - 8, x2: ev.tx, y2: ev.ty - 8, z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: 0.18, w: 6, c0: '#36adab88' });
+        for (let i = 0; i <= 8; i++) burst(AB.lerp(ev.x, ev.tx, i / 8), AB.lerp(ev.y, ev.ty, i / 8), 2, ['#a1f7ed', '#ffffff', '#72c7ff'], 45, { type: 'spark', life: 0.26, g: 0 });
+        Sound.play('miss', near); break;
+      case 'claw':
+        FX.add({ ...ev, t: 'strike', z: 0, vx: 0, vy: 0, vz: 0, g: 0, life: 0.16 });
+        if (ev.missed) Sound.play('miss', near * 0.5);
+        break;
       case 'dodge': FX.text(ev.x, ev.y - 30, 'Уклон!', '#9fe0ff'); break;
       case 'revive': burst(ev.x, ev.y, 30, ['#9fe0ff', '#ffffff'], 180, { type: 'spark', g: -40, life: 1.2 }); Sound.play('chest', 1); break;
       case 'boom':

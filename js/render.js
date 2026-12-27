@@ -115,6 +115,31 @@
       const lx = (tx - t0x) * T, ly = (ty - t0y) * T;
       const r = AB.rng(tx * 7919 + ty * 104729 + seed);
       const tbi = ty * W.N + tx;
+      if (AB.Hardcore.on() && (g === AB.G_CAMP || g === AB.G_PATH || g === AB.G_GRASS)) {
+        // Отдельное зерно у подлеска, чтобы не сдвигать детали исходного мира.
+        const rand = AB.rng(tbi * 3191 + seed);
+        const x = lx + 6 + rand() * (T - 12), y = ly + 8 + rand() * (T - 14);
+        if (g === AB.G_GRASS && rand() < 0.32) {
+          S().ell(ctx, x, y, 9, 3, 'rgba(14,32,28,0.38)');
+          for (let i = -3; i <= 3; i++) {
+            ctx.save(); ctx.translate(x, y); ctx.rotate(i * 0.41);
+            const h = 4 + rand() * 6;
+            S().ell(ctx, 0, -h / 2, 1.8, h / 2, i % 2 ? '#285541' : '#477041');
+            ctx.fillStyle = '#8fa94d'; ctx.fillRect(-0.5, -h, 1, h * 0.55); ctx.restore();
+          }
+          if (rand() < 0.4) for (let i = 0; i < 3; i++) S().circle(ctx, x + i * 3 - 3, y - 4 - i % 2 * 3, 1.4, '#ffd89d');
+        } else if (g !== AB.G_GRASS) {
+          for (let i = 0; i < 7; i++) {
+            const px = lx + rand() * T, py = ly + rand() * T;
+            S().ell(ctx, px, py, 1 + rand() * 3, 0.9, i % 2 ? '#42291c47' : '#ffd18540');
+          }
+          if (rand() < 0.24) for (let i = 0; i < 3; i++) {
+            const px = x + (i % 2) * 5, py = y + i * 5 - 5;
+            S().ell(ctx, px, py, 1.7, 2, '#452c1d73');
+            for (let j = -1; j <= 1; j++) S().circle(ctx, px + j * 1.7, py - 2.8 + Math.abs(j), 0.7, '#452c1d80');
+          }
+        }
+      }
       if (g === AB.G_GRASS && W.biome && W.biome[tbi] && W.bmix[tbi] > r()) {
         biomeDetail(ctx, W.biome[tbi], r, lx, ly, T);
       } else if (g === AB.G_GRASS) {
@@ -152,7 +177,36 @@
         if (r() < 0.4) { ctx.fillStyle = '#f0c8e0'; ctx.fillRect(x - 1, y - 2, 3, 3); }
       }
     }
+    if (AB.Hardcore.on()) {
+      const x = W.camp.x - cx * CHUNK, y = W.camp.y - cy * CHUNK;
+      if (x > -180 && x < CHUNK + 180 && y > -180 && y < CHUNK + 180) campPaving(ctx, x, y, seed);
+    }
     return cv;
+  }
+  // Два ряда камня, мох в швах и дорожки к выходам из лагеря. Рисуются в кэш земли.
+  function campPaving(ctx, x, y, seed) {
+    const r = AB.rng(seed + 83);
+    ctx.save(); ctx.translate(x, y);
+    const stone = (px, py, w, h) => {
+      const col = ['#867366', '#a28c73', '#74695c', '#98806a'][r() * 4 | 0];
+      ctx.fillStyle = '#402c218c'; roundRect(ctx, px, py + 2, w, h, 3); ctx.fill();
+      ctx.fillStyle = col; roundRect(ctx, px, py, w, h, 3); ctx.fill();
+      ctx.fillStyle = '#ffdda575'; ctx.fillRect(px + 2, py + 0.5, w - 5, 1.2);
+      ctx.fillStyle = '#41373365'; ctx.fillRect(px + r() * (w - 4), py + h - 3, 3, 1);
+      if (r() < 0.5) S().ell(ctx, px, py + h, 3, 1.4, '#586232');
+    };
+    for (let i = 0; i < 4; i++) {
+      ctx.rotate(Math.PI / 2);
+      for (let j = 0; j < 9; j++) {
+        const d = 74 + j * 11;
+        for (let k = -1; k <= 0; k++) if (r() > j / 14) stone(k * 16 + r() * 2, d, 12 + r() * 3, 7 + r() * 2);
+      }
+    }
+    for (const n of [24, 30]) for (let i = 0; i < n; i++) {
+      ctx.save(); ctx.rotate((i + (n === 24 ? 0 : 0.5)) * TAU / n);
+      stone(-6, n === 24 ? 45 : 57, 12, 9); ctx.restore();
+    }
+    ctx.restore();
   }
   // земля локаций: 2 разбойники, 3 тарелка, 4 кладбище, 5 колдунья, 6 грибы, 7 берлога
   function siteGround(k, wx, wy, seed, h, grass) {
@@ -561,6 +615,28 @@
   /* ============================ МОНСТРЫ ============================ */
   function drawMonster(ctx, m, t) {
     if (m.boss && !m._inner) { drawBoss(ctx, m, t); return; }
+    if (AB.Hardcore.on() && !m._inner && m.stunT > 0) {
+      ctx.save(); ctx.strokeStyle = '#86e6ff'; ctx.lineWidth = 2;
+      for (let i = -1; i <= 1; i++) {
+        const px = m.x + i * m.r * 0.8;
+        ctx.beginPath(); ctx.moveTo(px - 4, m.y + 5); ctx.lineTo(px + i * 4, m.y - 7 - Math.abs(i) * 4); ctx.lineTo(px + 4, m.y + 5);
+        ctx.fillStyle = '#408acf96'; ctx.fill(); ctx.stroke();
+      }
+      ctx.restore();
+    }
+    if (AB.Hardcore.on() && !m._inner && (m.wu > 0 || m.rec > 0)) {
+      const h = C().HARDCORE, x = m.x, y = m.y;
+      ctx.save();
+      if (m.wu > 0) {
+        const v = 1 - m.wu / m.wuMax;
+        ctx.strokeStyle = v > 0.7 ? '#fff1be' : '#ff875e'; ctx.lineWidth = 1.5 + 2 * v;
+        ctx.beginPath(); ctx.arc(x, y, m.r + h.reach, m.a - h.arc, m.a + h.arc); ctx.stroke();
+      } else {
+        ctx.strokeStyle = '#8effea'; ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.ellipse(x, y + 4, m.r + 6, m.r * 0.55, 0, 0, TAU); ctx.stroke();
+      }
+      ctx.restore();
+    }
     if (m.es && !m._inner) { drawElite(ctx, m, t); return; }
     const shk = m.act && !m.boss && !m._inner ? Math.sin(t * 60) * 1.5 : 0;
     const x = m.x + shk, y = m.y, a = m.a || 0, ph = m._walk || 0;
@@ -1775,6 +1851,15 @@
       const gg = ctx.createRadialGradient(x, y - 8 * k, 1, x, y - 8 * k, 34 * k); gg.addColorStop(0, 'rgba(255,170,60,0.45)'); gg.addColorStop(1, 'rgba(255,120,30,0)');
       ctx.fillStyle = gg; ctx.fillRect(x - 36 * k, y - 44 * k, 72 * k, 72 * k); ctx.restore();
       S().ell(ctx, x, y, 10 * big, 5 * big, '#ff7a1a');
+      if (AB.Hardcore.on() && f.main) {
+        for (let i = -3; i <= 3; i++) {
+          const a = i * 7 + t * 7, dx = x + i * 4 * k, h = (32 - Math.abs(i) * 5 + Math.sin(a) * 5) * k;
+          ctx.beginPath(); ctx.moveTo(dx - 6, y);
+          ctx.bezierCurveTo(dx - 11, y - h * 0.6, dx + 6, y - h * 0.6, dx + 5 * Math.sin(a), y - h);
+          ctx.quadraticCurveTo(dx + 13, y - h * 0.25, dx + 4, y);
+          ctx.fillStyle = i % 2 ? '#f25213' : '#ff961a'; ctx.fill();
+        }
+      }
       for (let i = 0; i < 3; i++) {
         const fl = Math.sin(t * (9 + i * 3) + i * 2) * 0.12 + 1;
         const h = (26 - i * 7) * k * fl, w = (11 - i * 3) * k;
@@ -1840,7 +1925,36 @@
       }
     }
   }
-  function drawTorch(ctx, x, y, t) {
+  function drawTorch(ctx, x, y, t, bit) {
+    if (AB.Hardcore.on()) {
+      ctx.save(); ctx.translate(x, y);
+      const ready = G_ref.isNight && !(G_ref.lit & bit);
+      if (ready) {
+        ctx.strokeStyle = '#79f8ff'; ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.arc(0, 0, C().HARDCORE.lamp.reach, 0, TAU); ctx.stroke();
+        const py = -57 + Math.sin(t * 3) * 2;
+        S().circle(ctx, 0, py, 9, '#103749');
+        ctx.fillStyle = '#89fff1'; ctx.fillRect(-5, py - 1.5, 10, 3); ctx.fillRect(-1.5, py - 5, 3, 10);
+      }
+      S().ell(ctx, 2, 0, 12, 4, '#1a110b77');
+      ctx.fillStyle = '#211618'; ctx.fillRect(-4, -33, 8, 34); ctx.fillRect(-7, -7, 14, 8);
+      ctx.fillStyle = '#95532e'; ctx.fillRect(-3, -23, 5, 16);
+      ctx.fillStyle = '#d6924d'; ctx.fillRect(-3, -23, 1.5, 15);
+      for (const v of [-20, -8, -4]) { ctx.fillStyle = '#463a37'; ctx.fillRect(-5, v, 10, 3); ctx.fillStyle = '#c9aa78'; ctx.fillRect(-3, v, 2, 1); }
+      ctx.fillStyle = '#1b1922'; ctx.fillRect(-8, -38, 16, 16);
+      ctx.beginPath(); ctx.moveTo(-11, -37); ctx.lineTo(0, -45); ctx.lineTo(11, -37); ctx.fill();
+      ctx.fillStyle = '#c18e4e'; ctx.fillRect(-9, -38, 18, 2); ctx.fillRect(-9, -24, 18, 2);
+      ctx.fillStyle = ready ? '#31b8ff' : '#ff922e'; ctx.fillRect(-6, -35, 12, 10);
+      ctx.fillStyle = ready ? '#c1ffff' : '#fff3a2'; ctx.fillRect(-5, -33, 10, 7);
+      ctx.fillStyle = '#793118'; ctx.fillRect(-1, -35, 2, 10);
+      if (!R.lowQ) {
+        const glow = ctx.createRadialGradient(0, -30, 2, 0, -30, 34);
+        glow.addColorStop(0, ready ? '#2adfff99' : '#ffb32691'); glow.addColorStop(1, '#ff790000');
+        ctx.fillStyle = glow; ctx.fillRect(-34, -64, 68, 68);
+        for (let i = 0; i < 3; i++) S().circle(ctx, Math.sin(t + i * 5 + x) * 18, -30 + Math.cos(t * 1.6 + i + y) * 14, 1, '#ffdf75');
+      }
+      ctx.restore(); return;
+    }
     ctx.fillStyle = '#140c08'; ctx.fillRect(x - 2.5, y - 26, 5, 27);
     ctx.fillStyle = '#6b4a2e'; ctx.fillRect(x - 1.5, y - 25, 3, 25);
     ctx.fillStyle = '#3a3a3a'; ctx.fillRect(x - 3.5, y - 29, 7, 5);
@@ -1850,12 +1964,20 @@
   }
   function drawDecor(ctx, d, t) {
     const sp = S();
+    if (d.kind === 'hunt' || d.kind === 'pennant') {
+      Bd().draw(ctx, d.kind, d.x, d.y);
+      if (d.kind === 'hunt') {
+        const n = C().HARDCORE.kills;
+        for (let i = 0; i < n; i++) S().circle(ctx, d.x - 15 + i * 6, d.y - 14, 2.2, i < G_ref.hunt ? '#ffdb68' : '#35211a');
+      }
+      return;
+    }
     if (SITE_PROPS[d.kind]) { SITE_PROPS[d.kind](ctx, d, t); return; }
     if (AB.Towns && AB.Towns.has(d.kind)) { AB.Towns.draw(ctx, d); return; }
     if (d.kind === 'tent') Bd().draw(ctx, 'tent', d.x, d.y);
     else if (d.kind === 'logs') drawSprite(ctx, sp.logs, d.x, d.y);
     else if (d.kind === 'stump_seat') drawSprite(ctx, sp.stump, d.x, d.y);
-    else if (d.kind === 'torch') drawTorch(ctx, d.x, d.y, t);
+    else if (d.kind === 'torch') drawTorch(ctx, d.x, d.y, t, d.bit);
     else if (d.kind === 'crate') {
       const x = d.x, y = d.y, w = 13 + d.v * 5;
       S().ell(ctx, x + 2, y + 2, w * 0.9, 4, 'rgba(0,0,0,0.3)');
@@ -2067,6 +2189,34 @@
     } else if (p.t === 'ring') {
       ctx.globalAlpha = k; ctx.strokeStyle = p.c; ctx.lineWidth = 3 * k + 1;
       ctx.beginPath(); ctx.ellipse(p.x, p.y, p.size * (1.1 - k * 0.5), p.size * (1.1 - k * 0.5) * 0.6, 0, 0, TAU); ctx.stroke();
+    } else if (p.t === 'volley') {
+      ctx.save(); ctx.translate(p.x, p.y - 8);
+      for (let i = -4; i <= 4; i++) {
+        ctx.save(); ctx.rotate(p.a + p.w * i / 4);
+        const x = p.len * (1 - k * k) * (1 - Math.abs(i) * 0.015);
+        ctx.globalAlpha = Math.min(1, k * 3);
+        const g = ctx.createLinearGradient(x - 90, 0, x, 0);
+        g.addColorStop(0, '#ffb52200'); g.addColorStop(1, '#fff399');
+        ctx.fillStyle = g; ctx.fillRect(x - 90, -1.5, 90, 3);
+        ctx.fillStyle = '#fff6b8'; ctx.strokeStyle = '#893d0e'; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x + 7, 0); ctx.lineTo(x - 5, -4); ctx.lineTo(x - 2, 0); ctx.lineTo(x - 5, 4); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+    } else if (p.t === 'quake') {
+      ctx.save(); ctx.translate(p.x, p.y);
+      const r = p.r * (1 - k ** 3);
+      ctx.globalAlpha = Math.min(1, k * 3);
+      ctx.beginPath(); ctx.arc(0, 0, r, 0, TAU); ctx.strokeStyle = '#ffe0a2'; ctx.lineWidth = 4 * k; ctx.stroke();
+      for (let i = 0; i < 13; i++) {
+        ctx.rotate(TAU / 13);
+        ctx.beginPath(); ctx.moveTo(12, 0); ctx.lineTo(r * 0.53, 8); ctx.lineTo(r * 0.72, -4); ctx.lineTo(r, 2);
+        ctx.strokeStyle = '#362438'; ctx.lineWidth = 4; ctx.stroke(); ctx.strokeStyle = '#ffae55'; ctx.lineWidth = 1.5; ctx.stroke();
+        S().ell(ctx, r, 0, 6, 3, '#332732aa');
+        const z = Math.sin(k * Math.PI) * (10 + i % 4 * 3);
+        S().ell(ctx, r - z, -3, 5, 4, '#584c63'); S().ell(ctx, r - z - 1, -5, 4, 2, '#c9bad0');
+      }
+      ctx.restore();
     } else if (p.t === 'strike') {
       ctx.globalAlpha = k * 0.8; ctx.fillStyle = p.fr ? '#ffd24a' : '#ff5a3a'; shapePath(ctx, p, 1); ctx.fill();
     } else if (p.t === 'icon') { ctx.globalAlpha = Math.min(1, k * 2); const ic = S().icons[p.it]; if (ic) ctx.drawImage(ic, p.x - 9, y - 30, 18, 18); }
@@ -2316,8 +2466,9 @@
             else drawSprite(ctx, sp.stump, o.x, o.y + 4, o.s * 0.9);
             break;
           }
-          const alpha = markAll(o.x, o.y - 2, 30 * o.s, 115 * o.s) ? 0.42 : undefined;
-          const tree = sp.trees[o.v];
+          const hc = AB.Hardcore.on();
+          const alpha = markAll(o.x, o.y + (hc ? 12 : -2), (hc ? 52 : 30) * o.s, (hc ? 154 : 115) * o.s) ? (hc ? 0.13 : 0.42) : undefined;
+          const tree = hc ? sp.forestTree(o.v) : sp.trees[o.v];
           if (!tree) break;
           if (o.shake > 0) {
             ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(Math.sin(t * 50) * o.shake * 0.12); ctx.translate(-o.x, -o.y);
@@ -2365,7 +2516,7 @@
           }
           break;
         }
-        case 4: { const ob = DECOR_OCC[o.kind] || (AB.Towns && AB.Towns.OCC[o.kind]); see(ob && markAll(o.x, o.y, ob[0], ob[1])); drawDecor(ctx, o, t); ctx.globalAlpha = 1; break; }
+        case 4: { const ob = o.kind === 'hunt' ? [52, 74] : o.kind === 'pennant' ? [33, 65] : DECOR_OCC[o.kind] || (AB.Towns && AB.Towns.OCC[o.kind]); see(ob && markAll(o.x, o.y, ob[0], ob[1])); drawDecor(ctx, o, t); ctx.globalAlpha = 1; break; }
         case 14: drawTrader(ctx, o, t, me); break;
         case 5: drawFire(ctx, o, t, o.main || (me && AB.dist2(me.x, me.y, o.x, o.y) < 140 * 140)); break;
         case 6: drawDrop(ctx, o, t); break;
@@ -2379,6 +2530,16 @@
         case 15: drawLumberBot(ctx, o, t, me); break;
         case 16: drawDeer(ctx, o, t); break;
       }
+    }
+    if (AB.Hardcore.on()) {
+      if (me && !me.dead) {
+        ctx.save();
+        ctx.strokeStyle = me.comboEnd > G.clock ? '#ffda66' : '#aaffdc';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath(); ctx.ellipse(me.x, me.y + 5, 15, 7, 0, 0, TAU); ctx.stroke();
+        ctx.restore();
+      }
+      threat(ctx, G, me, vis);
     }
     // монстры за препятствиями: красный контур поверх
     for (const m of G.monsters) if (m._occ && !m.dying) {
@@ -2490,6 +2651,7 @@
     const LB = { kiln: [-2, -8, 55], townhall: [-10, -30, 95], workshop: [0, -24, 85], exchange: [0, -22, 80], shop: [0, -30, 60] };
     for (const st of G.structs) { const l = LB[st.kind]; if (l && inView(st.x, st.y)) lights.push([st.x + l[0], st.y + l[1], l[2], 0.45]); }
     if (G.kitchen) lights.push([G.kitchen.x - 10, G.kitchen.y - 20, 70, 0.4]);
+    if (AB.Hardcore.on() && inView(W.camp.x, W.camp.y)) lights.push([W.camp.x + 132, W.camp.y - 78, 64, 0.52]);
     if (G.store) lights.push([G.store.x, G.store.y - 20, 60, 0.3]);
     if (G.merchant) lights.push([G.merchant.x + 60, G.merchant.y - 36, 75, 0.55]);
     return lights;
@@ -2795,8 +2957,8 @@
 
   /* ============================ ИНТЕРФЕЙС ============================ */
   function panel(ctx, x, y, w, h, r) {
-    ctx.fillStyle = 'rgba(10,18,15,0.78)'; roundRect(ctx, x, y, w, h, r || 10); ctx.fill();
-    ctx.strokeStyle = 'rgba(160,190,150,0.18)'; ctx.lineWidth = 1; ctx.stroke();
+    ctx.fillStyle = AB.Hardcore.on() ? 'rgba(7,15,31,0.88)' : 'rgba(10,18,15,0.78)'; roundRect(ctx, x, y, w, h, r || 10); ctx.fill();
+    ctx.strokeStyle = AB.Hardcore.on() ? '#849fbb66' : 'rgba(160,190,150,0.18)'; ctx.lineWidth = 1; ctx.stroke();
   }
   function bar(ctx, x, y, w, h, frac, c1, c2, label) {
     ctx.fillStyle = 'rgba(0,0,0,0.55)'; roundRect(ctx, x, y, w, h, h / 2); ctx.fill();
@@ -2809,6 +2971,55 @@
     if (label) { ctx.font = 'bold 12px "Nunito", system-ui, sans-serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.55)'; ctx.strokeText(label, x + w / 2, y + h / 2 + 0.5); ctx.fillStyle = '#fff'; ctx.fillText(label, x + w / 2, y + h / 2 + 0.5); }
   }
   function heart(ctx, x, y, s, c) { ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x, y + s * 0.35); ctx.bezierCurveTo(x, y, x - s * 0.55, y, x - s * 0.55, y + s * 0.3); ctx.bezierCurveTo(x - s * 0.55, y + s * 0.6, x, y + s * 0.8, x, y + s); ctx.bezierCurveTo(x, y + s * 0.8, x + s * 0.55, y + s * 0.6, x + s * 0.55, y + s * 0.3); ctx.bezierCurveTo(x + s * 0.55, y, x, y, x, y + s * 0.35); ctx.fill(); }
+
+  function combatButtons(ctx, G, p, click, x, y, mobile) {
+    const h = C().HARDCORE, move = h.moves[p.prof], rank = AB.Hardcore.rank(p);
+    const w = mobile ? 86 : 131, height = mobile ? 46 : 38;
+    ctx.save(); ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    for (let i = 0; i < 2; i++) {
+      const left = Math.max(0, ((i ? p.moveEnd : p.dashEnd) || 0) - G.clock);
+      const color = i ? '#ffcd73' : '#7eeadd', key = mobile ? '' : i ? 'Q   ' : 'Shift   ';
+      const combo = i && !left && p.comboEnd > G.clock;
+      const name = combo ? '×1.5!' : i ? move.name + ' ' + ['I', 'II', 'III'][rank] : 'Рывок';
+      panel(ctx, x, y, w, height, 9);
+      if (combo) { ctx.fillStyle = '#9b4416'; ctx.fill(); }
+      ctx.strokeStyle = left ? '#51708c' : color; ctx.lineWidth = 1.4; ctx.stroke();
+      ctx.fillStyle = left ? '#becbda' : color; ctx.font = 'bold 13px system-ui';
+      ctx.fillText(key + (left ? left.toFixed(1) + ' с' : name), x + w / 2, y + height / 2 - 2);
+      ctx.fillStyle = color; ctx.fillRect(x + 9, y + height - 6, (w - 18) * Math.max(0, 1 - left / (i ? move.cd : h.dashCd)), 2);
+      click(x, y, w, height, i ? 'moveSkill' : 'dash', 0);
+      if (!i && !mobile) (p.gifts || []).forEach((id, j) => ctx.drawImage(S().giftIcon(id, h.paths[id].color), x + 7 + j * 23, y + height + 3, 22, 22));
+      if (mobile) y -= height + 8; else x += w + 8;
+    }
+    ctx.restore();
+  }
+
+  // Считаем примерное время боя только для ближайшего видимого противника.
+  function threat(ctx, G, me, visible) {
+    if (!me || me.dead || !me.ab || !me.st) return;
+    let enemy, best = 430 ** 2;
+    for (const v of visible) if (v.k === 7 && !v.o.dying) {
+      const d = AB.dist2(me.x, me.y, v.o.x, v.o.y);
+      if (d < best) { best = d; enemy = v.o; }
+    }
+    if (!enemy) return;
+    const m = enemy, h = C().HARDCORE, S = AB.Sim;
+    if (!R.threatInfo || R.threatInfo.p !== me || R.threatInfo.until < G.clock) {
+      let dps = 0;
+      for (const a of me.ab) {
+        const def = S.abDef(a.id);
+        dps += S.abDps(G, me, def, S.abStats(G, me, def, a.lv));
+      }
+      R.threatInfo = { p: me, dps, until: G.clock + 0.3 };
+    }
+    const seconds = m.hp / Math.max(1, R.threatInfo.dps);
+    if (seconds < h.cautionTime && !(m.rec > 0)) return;
+    const high = seconds >= h.dangerTime;
+    ctx.save();
+    label(ctx, m.rec > 0 ? 'Бей!' : high ? 'Опасно' : 'Крепкий', m.x, m.y + m.r + 15,
+      m.rec > 0 ? '#89ffdd' : high ? '#ff917b' : '#ffda82');
+    ctx.restore();
+  }
 
   R.hud = function (G, me, ui) {
     if (ui && ui.touch) return hudMobile(G, me, ui);
@@ -2882,6 +3093,7 @@
       R.clicks = [];
       const K = R.hudK || 1;
       const click = (x, y, w, h, c, v) => R.clicks.push({ x: x * K, y: y * K, w: w * K, h: h * K, c, v });
+      if (AB.Hardcore.on() && me.prof) combatButtons(ctx, G, me, click, 14, G.players.length > 1 ? 266 : 208, false);
       const items = AB.ITEM_KEYS.filter(k => !AB.Sim.bagItem(k) && k !== 'coin' && (me.inv[k] || 0) > 0);
       const w = items.length * 64 + 175 + 150 + 16 + 64;
       panel(ctx, SW - w - 14, 14, w, 46);
@@ -3007,6 +3219,13 @@
         [`Сундуки: ${opened} / ${G.W.sites.length}`, opened >= G.W.sites.length],
         [`Монстров убито: ${G.stats.kills}`, null],
       ];
+      if (AB.Hardcore.on()) {
+        const h = cfg.HARDCORE, rank = AB.Hardcore.rank(me);
+        lines[0][0] = ti.isNight ? 'Оборона лагеря' : 'Лесная охота';
+        lines[1] = ['Охота: ' + (G.hunt || 0) + ' / ' + h.kills, null];
+        lines[2] = [ti.isNight ? 'Фонари: ' + G.W.lamps.filter(d => G.lit & d.bit).length + ' / ' + G.W.lamps.length : 'Награда: доски и топливо', null];
+        lines[4] = [rank < h.ranks.length ? 'Усиль Q: опыт ур. ' + h.ranks[rank] : 'Приём усилен до предела', null];
+      }
       panel(ctx, SW - 244, 68, 230, 28 + lines.length * 22);
       lines.forEach((l, i) => {
         const y = 86 + i * 22;
@@ -3076,7 +3295,7 @@
           const bl = 0.6 + Math.sin(performance.now() / 140) * 0.4;
           const bx = hx + tw + 10, by = hy + 4;
           ctx.globalAlpha = bl; ctx.fillStyle = '#6ac8ff'; roundRect(ctx, bx, by, 150, 50, 10); ctx.fill(); ctx.globalAlpha = 1;
-          ctx.fillStyle = '#081420'; ctx.textAlign = 'center'; ctx.font = 'bold 13px "Nunito", system-ui'; ctx.fillText(`+${me.aq} ${me.ao && me.ao.some(o => o.mast) ? "мастерство" : "боевой навык"}`, bx + 75, by + 18);
+          ctx.fillStyle = '#081420'; ctx.textAlign = 'center'; ctx.font = 'bold 13px "Nunito", system-ui'; ctx.fillText(`+${me.aq} ${me.ao && me.ao[0].gift ? "дар рывка" : me.ao && me.ao.some(o => o.mast) ? "мастерство" : "боевой навык"}`, bx + 75, by + 18);
           ctx.font = '600 11px "Nunito", system-ui'; ctx.fillText('K или клик — выбрать', bx + 75, by + 35);
           click(bx, by, 150, 50, 'abopen', 0);
         }
@@ -3379,7 +3598,7 @@
       // «+ умение» / «+ навык» — над шкалой опыта
       const pill = (x, y, w, txt, col, c) => { const bl = 0.65 + Math.sin(performance.now() / 140) * 0.35; ctx.globalAlpha = bl; ctx.fillStyle = col; roundRect(ctx, x, y, w, 28, 14); ctx.fill(); ctx.globalAlpha = 1; ctx.fillStyle = '#10160f'; ctx.textAlign = 'center'; ctx.font = 'bold 12px "Nunito", system-ui'; ctx.fillText(txt, x + w / 2, y + 14.5); click(x - 4, y - 4, w + 8, 36, c, 0); };
       if (ui.lvPlus > 0) pill(hx, hy - 58, 120, `+${ui.lvPlus} умение`, '#ffd24a', 'lvopen');
-      if (me.aq > 0 && me.ao) pill(hx + tw - 130, hy - 58, 130, `+${me.aq} ${me.ao.some(o => o.mast) ? "мастерство" : "боевой навык"}`, '#6ac8ff', 'abopen');
+      if (me.aq > 0 && me.ao) pill(hx + tw - 130, hy - 58, 130, `+${me.aq} ${me.ao[0].gift ? "дар рывка" : me.ao.some(o => o.mast) ? "мастерство" : "боевой навык"}`, '#6ac8ff', 'abopen');
       // кнопка «Съесть» справа снизу
       {
         const r = 30, ex = SW - r - 14, ey = hy - r - 30;
@@ -3397,6 +3616,7 @@
         ctx.font = 'bold 11px "Nunito", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#fff'; ctx.lineWidth = 3; ctx.strokeStyle = 'rgba(0,0,0,0.6)';
         const rl = on ? 'бег · вкл' : 'бег'; ctx.strokeText(rl, ex, ry + r + 9); ctx.fillText(rl, ex, ry + r + 9);
         click(ex - r, ry - r, r * 2, r * 2, 'm:run', 0);
+        if (AB.Hardcore.on() && me.prof && !panelOpen) combatButtons(ctx, G, me, click, ex - 132, ey - 24, true);
       }
     }
     // режим стройки: плашка с отменой

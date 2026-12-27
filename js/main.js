@@ -39,8 +39,15 @@
     const me = App.me();
     App.cam.x = me ? me.x : G.W.camp.x; App.cam.y = me ? me.y : G.W.camp.y;
     show(null);
-    AB.FX.toast(App.touch ? 'Выживите 99 ночей! Победы дают опыт' : 'Выживите 99 ночей! Опыт за победы над монстрами открывает боевые навыки', '#ffe7a8');
-    AB.FX.toast(App.touch ? 'Джойстик слева, тап — идти или взять. Оружие бьёт само' : 'Движение: левый клик / стрелки. Оружие бьёт само, топор сам рубит деревья', '#cfe0ff');
+    App.walkAngle = null;
+    if (AB.Hardcore.on()) {
+      const move = C().HARDCORE.moves[me.prof];
+      AB.FX.toast((App.touch ? '' : 'Q · ') + move.name + ' - ' + move.desc, '#ffdc94');
+      AB.FX.toast(App.touch ? 'Рывок и сразу приём = +50% урона' : 'Shift - рывок. Сразу нажми Q для +50% урона', '#99f7e6');
+    } else {
+      AB.FX.toast(App.touch ? 'Выживите 99 ночей! Победы дают опыт' : 'Выживите 99 ночей! Опыт за победы над монстрами открывает боевые навыки', '#ffe7a8');
+      AB.FX.toast(App.touch ? 'Джойстик слева, тап — идти или взять. Оружие бьёт само' : 'Движение: левый клик / стрелки. Оружие бьёт само, топор сам рубит деревья', '#cfe0ff');
+    }
     App.pendingDump = null;
    
     App.lvOpen = false; App.aoRef = null; App.aoWasOpen = false;
@@ -112,9 +119,11 @@
   // ----- выбор профессии
   // Сложность: «Аркада» по умолчанию, выбор запоминается. Гость играет на сложности хоста.
   try { App.diff = localStorage.getItem('avibro-diff') || 'arcade'; } catch (e) { App.diff = 'arcade'; }
+  if (new URLSearchParams(location.search).get('mode') === 'hardcore') App.diff = 'hardcore';
   function showDiff() {
     document.querySelectorAll('#diffBox .diff').forEach(b => b.classList.toggle('gold', b.dataset.diff === App.diff));
     const d = AB.DIFFS[App.diff]; $('diffDesc').textContent = d ? d.desc : '';
+    $('profCards').querySelectorAll('.pmove').forEach(el => el.hidden = App.diff !== 'hardcore');
     const sr = $('survRecord'); if (sr) sr.textContent = App.diff === 'survival' && AB.Survival ? AB.Survival.recordLabel() : '';
   }
   function chooseProf(next, back, guest) {
@@ -124,13 +133,14 @@
     const box = $('profCards');
     box.innerHTML = '';
     for (const key in cfg.PROFESSIONS) {
-      const pd = cfg.PROFESSIONS[key];
+      const pd = cfg.PROFESSIONS[key], move = cfg.HARDCORE.moves[key];
       const lines = AB.Skills.lines({ stats: pd.stats }, 1).map(l => l.s);
       const el = document.createElement('div');
       el.className = 'prof';
       el.style.borderColor = pd.color;
       el.innerHTML = `<div class="pico" style="border-color:${pd.color};color:${pd.color}">${pd.icon}</div>
         <div class="pname" style="color:${pd.color}">${pd.name}</div><div class="pdesc">${pd.desc}</div>
+        <div class="pmove pstats" style="color:${pd.color}" ${guest || App.diff !== 'hardcore' ? 'hidden' : ''}><b>${move.name} · ${move.cd} с</b><br>${move.desc}</div>
         <div class="pstats">${lines.join('<br>')}</div>`;
       el.addEventListener('click', () => { AB.Sound.play('click', 1); App.prof = key; try { localStorage.setItem('avibro-prof', key); } catch (e) { /* */ } next(); });
       box.appendChild(el);
@@ -379,6 +389,10 @@
       App.keys.add(k);
       if (e.repeat) return;
       const me0 = App.me();
+      if (AB.Hardcore.on() && (k === 'ShiftLeft' || k === 'ShiftRight' || k === 'KeyQ')) {
+        if (!App.showGear && !App.lvOpen && !App.buildMode && !abShown(me0)) combatAction(k === 'KeyQ' ? 'moveSkill' : 'dash');
+        return;
+      }
       if (k.startsWith('Digit')) {
         const i = parseInt(k.slice(5), 10) - 1;
         // цифры выбирают только в ОТКРЫТОМ меню (иначе можно взять умение вслепую)
@@ -584,6 +598,14 @@
     else AB.Sim.command(App.G, App.myId, 'apick', i, 0);
     App.lvSig = null;
   }
+  function combatAction(c) {
+    const p = App.me();
+    if (!p || p.dead || App.lvOpen || abShown(p)) return;
+    if (c === 'dash') {
+      App.moveTarget = App.pendingDump = App.pendingPick = null;
+      sendCmd(c, App.walkAngle ?? p.a);
+    } else sendCmd(c, 0);
+  }
   function sendCmd(c, x) {
     if (App.mode === 'guest') AB.Net.send({ t: 'cmd', c, x, y: 0 });
     else AB.Sim.command(App.G, App.myId, c, x, 0);
@@ -598,6 +620,7 @@
     if (c.c === 'm:gear') { toggleGear(); return; }
     if (c.c === 'm:panel') { App.mobPanel = App.mobPanel === c.v ? null : c.v; return; }
     if (c.c === 'm:nop') return;
+    if (c.c === 'dash' || c.c === 'moveSkill') { combatAction(c.c); return; }
     if (c.c === 'm:run') { App.runMob = !App.runMob; AB.FX.toast(App.runMob ? 'Бег включён — сытость тратится в 4 раза быстрее' : 'Шагом', '#bfe4ff'); return; }
     if (c.c === 'm:cancelbuild') { App.buildMode = null; return; }
     if (c.c === 'eat' && !c.v) { command('eat'); return; }
@@ -646,12 +669,14 @@
     b.disabled = coins < cost; b.style.opacity = coins < cost ? 0.5 : 1;
     b.title = coins < cost ? `В казне ${Math.floor(coins)} $` : '';
   }
+  const pauseOnChoice = () => AB.Hardcore.on() && App.mode === 'solo';
+  const choiceNote = () => pauseOnChoice() ? 'Игра на паузе.' : 'Игра продолжается!';
   // Карточки выбора умения
   function updateLevelUI(me) {
     const cfg = C();
     const box = $('levelup');
     const offers = me && !me.dead && me.offers && App.state === 'play' ? me.offers : null;
-    // меню умений открывается только по клику «+» (игра не останавливается)
+    // меню умений открывается только по клику «+»
     const showOffers = offers && App.lvOpen;
     App.aoWasOpen = false;
     if (!showOffers && me && !me.dead && App.state === 'play' && abShown(me)) { App.aoWasOpen = true; abilityUI(me, box); return; }
@@ -667,7 +692,7 @@
     const sup = me.queue[0] === 's';
     $('lvTitle').textContent = sup ? `Уровень ${me.level}: СУПЕР-УМЕНИЕ!` : `Уровень ${me.level}!`;
     $('lvTitle').className = 'lvtitle' + (sup ? ' super' : '');
-    $('lvSub').textContent = (me.queue.length > 1 ? `Ещё выборов: ${me.queue.length - 1}. ` : '') + ' Игра продолжается — будьте осторожны!' + ` Редкость умений зависит от уровня костра (сейчас ${App.G.fireLevel}).`;
+    $('lvSub').textContent = (me.queue.length > 1 ? `Ещё выборов: ${me.queue.length - 1}. ` : '') + choiceNote() + ` Редкость умений зависит от уровня костра (сейчас ${App.G.fireLevel}).`;
     const cards = $('lvCards');
     cards.innerHTML = '';
     offers.forEach((o, i) => {
@@ -697,16 +722,33 @@
     const iron = AB.Sim.ironOf(G, me);
     const sig = 'ab' + JSON.stringify(me.ao) + me.aq + iron + '|' + (me.arr || 0) + '|' + Math.floor(G.coins || 0);
     box.classList.remove('hidden');
-    $('btnLater').classList.remove('hidden'); $('btnReroll').classList.remove('hidden');
+    $('btnLater').classList.remove('hidden'); $('btnReroll').classList.toggle('hidden', !!me.ao[0].gift);
     if (sig === App.lvSig) return;
     App.lvSig = sig;
     rerollButton(me.arr);
+    if (AB.Hardcore.on() && me.ao[0].gift) {
+      $('lvTitle').className = 'lvtitle ab';
+      $('lvTitle').textContent = 'Усиль рывок';
+      $('lvSub').textContent = 'Выбери дар до конца забега. Следом получишь обычный боевой навык. ' + choiceNote();
+      const cards = $('lvCards'); cards.innerHTML = '';
+      me.ao.forEach((o, i) => {
+        const d = cfg.HARDCORE.paths[o.id], el = document.createElement('div');
+        el.className = 'skill'; el.style.borderColor = d.color;
+        el.style.background = 'linear-gradient(145deg,' + d.color + '33,#091425 80%)';
+        el.innerHTML = `<div class="key">${i + 1}</div><div class="sname" style="color:${d.color}">${d.name}</div>
+          <div class="sline">${d.desc}</div>`;
+        el.prepend(AB.Sprites.giftIcon(o.id, d.color));
+        el.addEventListener('click', () => pickAbility(i));
+        cards.appendChild(el);
+      });
+      return;
+    }
     const mastery = me.ao.some(o => o.mast);
     $('lvTitle').textContent = mastery ? `Уровень опыта ${me.xl}: мастерство` : `Уровень опыта ${me.xl}: боевой навык`;
     $('lvTitle').className = 'lvtitle ab';
     const learned = AB.Sim.abLearned(me);
     if (mastery) {
-      $('lvSub').textContent = 'Все боевые навыки прокачаны до максимума. Каждый уровень опыта теперь даёт бонус мастерства — их можно брать сколько угодно раз. ' + (me.aq > 1 ? `Ещё выборов: ${me.aq - 1}. ` : '') + 'Игра продолжается!';
+      $('lvSub').textContent = 'Все боевые навыки прокачаны до максимума. Каждый уровень опыта теперь даёт бонус мастерства — их можно брать сколько угодно раз. ' + (me.aq > 1 ? `Ещё выборов: ${me.aq - 1}. ` : '') + choiceNote();
       const cards = $('lvCards'); cards.innerHTML = '';
       const L = cfg.STAT_LABELS;
       me.ao.forEach((o, i) => {
@@ -724,7 +766,7 @@
       });
       return;
     }
-    $('lvSub').textContent = `Навыков: ${learned} из ${cfg.ABILITY_MAX} (плюс начальное оружие). ` + (learned >= cfg.ABILITY_MAX ? 'Все слоты заняты — улучшайте взятые навыки. ' : 'Возьмите новый навык или улучшите взятый. ') + (me.aq > 1 ? `Ещё выборов: ${me.aq - 1}. ` : '') + 'Игра продолжается!';
+    $('lvSub').textContent = `Навыков: ${learned} из ${cfg.ABILITY_MAX} (плюс начальное оружие). ` + (learned >= cfg.ABILITY_MAX ? 'Все слоты заняты — улучшайте взятые навыки. ' : 'Возьмите новый навык или улучшите взятый. ') + (me.aq > 1 ? `Ещё выборов: ${me.aq - 1}. ` : '') + choiceNote();
     const cards = $('lvCards'); cards.innerHTML = '';
     me.ao.forEach((o, i) => {
       const def = AB.Sim.abDef(o.id); if (!def) return;
@@ -1159,6 +1201,7 @@
       else if (AB.dist(me.x, me.y, d.x, d.y) <= C().PICKUP_REACH * 0.8) { sendCmd('pickup', d.id); App.pendingPick = null; App.moveTarget = null; dx = 0; dy = 0; }
     }
     const ox = me.x, oy = me.y;
+    App.walkAngle = dx || dy ? Math.atan2(dy, dx) : null;
     AB.movePlayer(App.G.W, me, dx, dy, dt);
     // если упёрлись в препятствие при движении по клику — остановиться
     if (App.moveTarget && !App.mouse.down && Math.hypot(me.x - ox, me.y - oy) < C().PLAYER_SPEED * dt * 0.1) {
@@ -1232,8 +1275,9 @@
       return;
     }
     const me = App.me();
-    // игра не останавливается на выборах: меню умений/навыков открывается только по клику «+»
-    const running = !(App.paused && App.mode === 'solo') && !G.over;
+    // Ожидающая награда не мешает бою. Пауза только при открытых карточках в соло.
+    const choosing = pauseOnChoice() && me && !me.dead && ((me.offers && App.lvOpen) || abShown(me));
+    const running = !choosing && !(App.paused && App.mode === 'solo') && !G.over;
     if (running) {
       controlLocal(me, dt);
       if (App.mode === 'solo' || App.mode === 'host') {

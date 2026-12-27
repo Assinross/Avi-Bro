@@ -6,6 +6,31 @@
  *  (1 тайл = TILE пикселей), скорость — пикселей в секунду.
  * ===================================================================== */
 window.CONFIG = {
+  // Только "Хардкор". Дистанции в пикселях, время в секундах.
+  HARDCORE: {
+    dash: 96, dashCd: 2.4, evade: 0.28, hitLimit: 0.32, grace: 0.32,
+    speed: 1.15, dashWidth: 18, dashPower: 1.4, combo: 0.85, comboMult: 1.5,
+    // Два дополнительных выбора к обычным боевым навыкам.
+    gifts: [2, 6],
+    paths: {
+      frost: { name: 'Ледяной след', color: '#80deff', desc: 'При рывке заморозь врагов на пути и вокруг точки приземления.', radius: 78, stun: 1.1 },
+      spark: { name: 'Грозовой шаг', color: '#c19aff', desc: 'В конце рывка разряд бьёт до трёх ближайших врагов.', count: 3, range: 155, power: 1.4 },
+      echo: { name: 'Второе солнце', color: '#ffcb68', desc: 'Связка рывка и приёма вызывает ещё один взрыв под целью.', delay: 0.55, radius: 104, power: 0.65 },
+    },
+    wind: 0.39, heavyWind: 0.65, reach: 33, arc: 1.15, recover: 0.7, counter: 1.8,
+    // Сила приёма в ударах начального оружия. На 4 и 9 уровнях опыта приём усиливается.
+    ranks: [4, 9], power: 0.35, rangeBonus: 20,
+    moves: {
+      hunter:     { name: 'Залп', desc: 'Стрелы веером помечают врагов', cd: 5, range: 290, mult: 4, arc: 0.65, mark: 4 },
+      engineer:   { name: 'Граната', desc: 'Взрыв с задержкой по группе', cd: 6, range: 250, mult: 4, radius: 90, fuse: 0.48 },
+      programmer: { name: 'Разряд', desc: 'Молния оглушает цепочку врагов', cd: 5, range: 225, mult: 3, jumps: 4, jumpRange: 126, stun: 0.65 },
+      architect:  { name: 'Обвал', desc: 'Отбрасывает и замедляет вокруг', cd: 5, range: 125, mult: 3, knock: 32, slow: 55, duration: 2 },
+    },
+    // Добыча отряда за охоту, темп вылазок и ночные волны.
+    kills: 6, planks: 5, fuel: 8, chopCd: 0.23, daySpawn: 1.9, nightSpawn: 1.6,
+    lamp: { reach: 33, radius: 185, heal: 0.18, slow: 65, duration: 4 },
+    wave: 25, pack: 3, sight: 165, dangerTime: 9, cautionTime: 5,
+  },
 
   /* ------------------------------ МИР ------------------------------ */
   WORLD_SIZE_TILES: 300,      // Размер всей карты в тайлах: лесное ядро + земли четырёх сторон света

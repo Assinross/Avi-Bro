@@ -177,11 +177,12 @@
     return { c, ax, ay, w, h };
   }
   B.get = function (key) {
-    if (cache[key]) return cache[key];
+    const id = AB.Hardcore.on() && (key === 'mill' || key === 'kitchen') ? key + 'Camp' : key;
+    if (cache[id]) return cache[id];
     const d = DEFS[key.replace(/\d+$/, '')];
     if (!d) return null;
     const lv = +(key.match(/\d+$/) || [1])[0];
-    return (cache[key] = make(key, d[0], d[1], d[2], d[3], (ctx, rng) => d[4](ctx, rng, lv)));
+    return (cache[id] = make(key, d[0], d[1], d[2], d[3], (ctx, rng) => d[4](ctx, rng, lv)));
   };
   B.draw = function (ctx, key, x, y, alpha) {
     const s = B.get(key); if (!s) return;
@@ -192,6 +193,50 @@
 
   /* ============================ ЗДАНИЯ ============================ */
   const DEFS = {
+    // Стенд охотников: карта троп, стойка с копьями, припасы и фонарь.
+    hunt: [112, 98, 56, 83, (ctx, rng) => {
+      ell(ctx, 0, 2, 52, 10, '#21170e5e');
+      for (const x of [-24, 19]) { post(ctx, x, -57, 6, 60, WOOD); box(ctx, x - 1, -8, 8, 3, '#4d5361'); }
+      planksH(ctx, -28, -55, 56, 42, WOOD_OLD, rng, 6);
+      roof(ctx, [[-35,-52],[35,-52],[27,-70],[-27,-70]], rng, SLATE, 5, 7);
+      box(ctx, -35, -54, 70, 3, WOOD.light);
+      polyO(ctx, [[-21,-47],[9,-46],[9,-20],[0,-21],[-9,-19],[-21,-20]], '#e6bf78', 1);
+      for (let i = 0; i < 10; i++) {
+        const x = -17 + rng() * 20, y = -41 + rng() * 16;
+        poly(ctx, [[x-2,y],[x,y-4],[x+2,y]], '#63824e');
+      }
+      line(ctx, -18,-23, 3,-40, 1, '#ac4a29');
+      line(ctx, 0,-43, 6,-37, 2, '#a02b1b'); line(ctx, 0,-37, 6,-43, 2, '#a02b1b');
+      for (const x of [-19,7]) circ(ctx, x, -45, 1.5, '#69291b');
+      windowLit(ctx, 15, -42, 8, 13);
+      for (let j = 0; j < 3; j++) {
+        const x = -45 + j * 6, y = -45 - rng() * 14;
+        line(ctx, x, 0, x + 3, y, 4, O); line(ctx, x, 0, x + 3, y, 2, WOOD.hi);
+        polyO(ctx, [[x,y],[x+4,y-10],[x+6,y],[x+3,y+3]], '#afc6d9', 1);
+        line(ctx, x+3,y-1,x+4,y-7,1,'#ffffff');
+        R(ctx, x, y+4, 6, 3, '#bc4226');
+      }
+      barrel(ctx, -39, 3, 0.9); crate(ctx, 25,-10, 20,15); sack(ctx, 19, 8);
+      for (let i = 0; i < 14; i++) {
+        const x = rng() * 30 - 17, y = 2 + rng() * 3;
+        line(ctx, x, y, x + rng() * 5 - 2, y - 2 - rng() * 6, 2, i % 2 ? '#82943f' : '#3a572c');
+      }
+    }],
+    // Знамя лагеря и поленница у выхода.
+    pennant: [76, 80, 38, 70, (ctx, rng) => {
+      ell(ctx, 0, 2, 35, 7, '#21170e66');
+      post(ctx, -5,-58,5,61,WOOD); circ(ctx,-2,-60,4,O); circ(ctx,-2,-61,3,'#e6b950');
+      box(ctx,-8,-56,37,3,WOOD.hi);
+      polyO(ctx, [[2,-51],[24,-51],[24,-23],[13,-16],[2,-23]], '#203f68', 1.6);
+      line(ctx,4,-49,4,-25,1,'#d7ad6e'); line(ctx,22,-49,22,-25,1,'#d7ad6e');
+      poly(ctx, [[13,-46],[7,-37],[10,-37],[6,-31],[12,-31],[12,-27],[14,-27],[14,-31],[20,-31],[16,-37],[19,-37]], '#ffda78');
+      for (let i = 0; i < 3; i++) for (let j = 0; j < 3 - i; j++) {
+        const x = -13 + j * 8 + i * 4, y = 1 - i * 6;
+        box(ctx,x-16,y-3,16,6,WOOD.dark,1); R(ctx,x-15,y-2,14,1,WOOD.hi);
+        circ(ctx,x,y,4.4,O); circ(ctx,x,y,3.4,'#c6945a'); circ(ctx,x,y,1+rng(),'#80421e');
+      }
+      crate(ctx, 12,-7,14,11); lantern(ctx,19,-13);
+    }],
     // Ратуша архитектора: крыло со сланцевой крышей и трубой + высокий фронтон со знаменем
     townhall: [136, 128, 68, 114, (ctx, rng) => {
       ell(ctx, 0, 2, 64, 10, 'rgba(0,0,0,0.35)');
@@ -372,7 +417,7 @@
       circ(ctx, 28, -42, 4, O); circ(ctx, 28, -42, 3.1, '#4a4f55'); line(ctx, 28, -46, 28, -52, 1.6, O);
       post(ctx, -46, -48, 5, 50, WOOD); post(ctx, 41, -48, 5, 50, WOOD);
       // крыша-навес из деревянной черепицы
-      roof(ctx, [[-52, -46], [52, -46], [46, -80], [-46, -80]], rng, SHINGLE, 5, 6);
+      roof(ctx, [[-52, -46], [52, -46], [46, -80], [-46, -80]], rng, AB.Hardcore.on() ? SLATE : SHINGLE, 5, 6);
       R(ctx, -52, -47.5, 104, 3.2, WOOD.dark); R(ctx, -52, -47.5, 104, 1, WOOD.hi);
       // связки колбас и трав
       for (let i = 0; i < 3; i++) { const x = -10 + i * 5; line(ctx, x, -45, x, -38, 0.8, '#3a2a1a'); ell(ctx, x, -35, 1.8, 3.5, O); ell(ctx, x, -35, 1.2, 2.8, '#9a3a2a'); }
@@ -405,8 +450,13 @@
       ctx.restore();
       line(ctx, 10, -54, 18, -36, 2.4, O); line(ctx, 10, -54, 18, -36, 1.4, WOOD.light); polyO(ctx, [[8, -54], [14, -56], [15, -50], [10, -49]], '#b8c0c8', 1);
       post(ctx, -44, -50, 5, 52, WOOD); post(ctx, 32, -50, 5, 52, WOOD);
-      roof(ctx, [[-50, -48], [42, -48], [36, -84], [-44, -84]], rng, SHINGLE, 5, 6);
+      roof(ctx, [[-50, -48], [42, -48], [36, -84], [-44, -84]], rng, AB.Hardcore.on() ? SLATE : SHINGLE, 5, 6);
       R(ctx, -50, -49.5, 92, 3.2, WOOD.dark); R(ctx, -50, -49.5, 92, 1, WOOD.hi);
+      if (AB.Hardcore.on()) {
+        windowLit(ctx, -30, -37, 15, 13); lantern(ctx, 30, -41);
+        crate(ctx, -39, -10, 15, 12); sack(ctx, 24, 4);
+        for (const x of [-40, 27]) box(ctx, x, -83, 3, 36, WOOD.dark, 0.8);
+      }
       // табличка «пила»
       box(ctx, -12, -60, 22, 8, WOOD.light, 1); ctx.fillStyle = '#3a2412'; ctx.font = 'bold 6px system-ui'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText('ДОСКИ', -1, -55.6);
       // пильный стол (пила — живая)
