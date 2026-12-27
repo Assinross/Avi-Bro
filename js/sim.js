@@ -979,13 +979,46 @@
   }
   const atkSpdOf = (p) => Math.max(0.5, 1 + (p.st.atkSpd + (p.adrenT > 0 ? p.st.adren : 0)) / 100);
 
+  // Попадание киркой по залежи и топором по дереву
+  function mineHit(G, p, ore, power) {
+    const cfg = C(), W = G.W;
+    ore.hp -= power; ore.shake = 0.3;
+    (G.oreDirty || (G.oreDirty = new Set())).add(ore.id);
+    Sim.fx(G, { k: 'mine', x: ore.x, y: ore.y - 10, o: ore.ore });
+    if (ore.hp <= 0) {
+      const O = cfg.ORES[ore.ore];
+      ore.dead = true; ore.hp = 0; ore.regrow = (cfg.ORE_REGROW_DAYS || 3) * (cfg.DAY_LENGTH + cfg.NIGHT_LENGTH);
+      W.solid[ore.ty * W.N + ore.tx] = AB.S_NONE;
+      const n = O.drop[0] + Math.floor(rnd() * (O.drop[1] - O.drop[0] + 1));
+      Sim.dropItem(G, ore.ore, n, ore.x, ore.y, 20);
+      Sim.fx(G, { k: 'orebreak', x: ore.x, y: ore.y, o: ore.ore });
+      Sim.msg(G, `${O.name} разбита: ${AB.itemName(ore.ore).toLowerCase()} ×${n}`, p.id, ore.ore === 'iron' ? '#c8d4e0' : '#d8d0c0');
+    }
+  }
+  function chopHit(G, p, tree, power) {
+    const cfg = C();
+    tree.hp -= Sim.axeDmg(p, G) * power; tree.shake = 0.35; if (G.W.treeAct) G.W.treeAct.add(tree);
+    G.treeDirty.add(tree.id);
+    Sim.fx(G, { k: 'chop', x: tree.x, y: tree.y - 10, id: tree.id });
+    if (tree.hp <= 1e-6) {
+      tree.dead = true; tree.hp = 0; tree.sap = -1; tree.regrow = cfg.STUMP_TO_SAPLING; tree.sg = 0;
+      Sim.dropItem(G, 'wood', cfg.WOOD_PER_TREE, tree.x, tree.y, 16);
+      Sim.fx(G, { k: 'fell', x: tree.x, y: tree.y, v: tree.v });
+    }
+  }
   function autoActions(G, p, dt) {
     const cfg = C(), W = G.W;
+    // Хардкор: один весомый удар - замах, попадание через SW.hit секунд, пауза
+    const SW = H.on() ? cfg.HARDCORE.swing : null;
+    if (p.cut && (p.cut.t -= dt) <= 0) {
+      const c = p.cut, o = c.o !== undefined ? (W.ores || [])[c.o] : W.trees[c.w]; p.cut = null;
+      if (SW && o && !o.dead && AB.dist(p.x, p.y, o.x, o.y) < cfg.PLAYER_RADIUS + cfg.PICK_RANGE + 40) (c.o !== undefined ? mineHit : chopHit)(G, p, o, c.o !== undefined ? SW.pick : SW.axe);
+    }
     p.chopCd -= dt; p.pickCd = (p.pickCd || 0) - dt;
     const T = W.T, tx = Math.floor(p.x / T), ty = Math.floor(p.y / T);
     // КИРКА: сама бьёт залежь камня или железа рядом (если кирка есть)
     let mined = false;
-    if (p.pick && p.pickCd <= 0) {
+    if (p.pick && p.pickCd <= 0 && !(SW && p.cut)) {
       let ore = null, bd = Infinity;
       for (let y = ty - 2; y <= ty + 2; y++) for (let x = tx - 2; x <= tx + 2; x++) {
         if (x < 0 || y < 0 || x >= W.N || y >= W.N) continue;
@@ -1000,22 +1033,12 @@
         mined = true;
         p.pickCd = cfg.PICK_COOLDOWN;
         p.sw = 0.3; p.sk = 'pick'; p.sa = Math.atan2(ore.y - p.y, ore.x - p.x);
-        ore.hp -= 1; ore.shake = 0.3;
-        (G.oreDirty || (G.oreDirty = new Set())).add(ore.id);
-        Sim.fx(G, { k: 'mine', x: ore.x, y: ore.y - 10, o: ore.ore });
-        if (ore.hp <= 0) {
-          const O = cfg.ORES[ore.ore];
-          ore.dead = true; ore.hp = 0; ore.regrow = (cfg.ORE_REGROW_DAYS || 3) * (cfg.DAY_LENGTH + cfg.NIGHT_LENGTH);
-          W.solid[ore.ty * W.N + ore.tx] = AB.S_NONE;
-          const n = O.drop[0] + Math.floor(rnd() * (O.drop[1] - O.drop[0] + 1));
-          Sim.dropItem(G, ore.ore, n, ore.x, ore.y, 20);
-          Sim.fx(G, { k: 'orebreak', x: ore.x, y: ore.y, o: ore.ore });
-          Sim.msg(G, `${O.name} разбита: ${AB.itemName(ore.ore).toLowerCase()} ×${n}`, p.id, ore.ore === 'iron' ? '#c8d4e0' : '#d8d0c0');
-        }
+        if (SW) { p.pickCd = SW.every; p.sw = SW.dur; p.cut = { o: ore.id, t: SW.hit }; }
+        else mineHit(G, p, ore, 1);
       }
     }
     // ТОПОР: только рубит деревья (монстров не бьёт)
-    if (!mined && p.chopCd <= 0) {
+    if (!mined && p.chopCd <= 0 && !(SW && p.cut)) {
       let tree = null, bd = Infinity;
       for (let y = ty - 2; y <= ty + 2; y++) for (let x = tx - 2; x <= tx + 2; x++) {
         if (x < 0 || y < 0 || x >= W.N || y >= W.N) continue;
@@ -1027,16 +1050,10 @@
         if (d < cfg.AXE_RANGE && d < bd) { bd = d; tree = t; }
       }
       if (tree) {
-        p.chopCd = H.on() ? cfg.HARDCORE.chopCd : cfg.AXE_COOLDOWN;
+        p.chopCd = cfg.AXE_COOLDOWN;
         p.sw = 0.3; p.sk = 'axe'; p.sa = Math.atan2(tree.y - p.y, tree.x - p.x);
-        tree.hp -= Sim.axeDmg(p, G); tree.shake = 0.35; if (G.W.treeAct) G.W.treeAct.add(tree);
-        G.treeDirty.add(tree.id);
-        Sim.fx(G, { k: 'chop', x: tree.x, y: tree.y - 10, id: tree.id });
-        if (tree.hp <= 1e-6) {
-          tree.dead = true; tree.hp = 0; tree.sap = -1; tree.regrow = cfg.STUMP_TO_SAPLING; tree.sg = 0;
-          Sim.dropItem(G, 'wood', cfg.WOOD_PER_TREE, tree.x, tree.y, 16);
-          Sim.fx(G, { k: 'fell', x: tree.x, y: tree.y, v: tree.v });
-        }
+        if (SW) { p.chopCd = SW.every; p.sw = SW.dur; p.cut = { w: tree.id, t: SW.hit }; }
+        else chopHit(G, p, tree, 1);
       }
     }
     // ягоды

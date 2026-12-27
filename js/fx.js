@@ -35,10 +35,11 @@
   const muzzle = (x, y, a, dist) => { const d = Math.min(30, dist * 0.6); return [x + Math.cos(a) * d, y - 3 + Math.sin(a) * d]; };
   FX.play = function (ev) {
     if (ev.pid !== undefined && AB.Hardcore.on()) { // выстрел героя: оружие смотрит по направлению выстрела
-      if (ev.k === 'aim') { const p = AB.App.G && AB.App.G.players.find(q => q.id === ev.pid); if (p) { p._aim = ev.a; p._aimT = 0.45; } return; }
+      if (ev.k === 'aim') { const p = AB.App.G && AB.App.G.players.find(q => q.id === ev.pid); if (p) { p._aim = ev.a; p._aimT = 1.1; } return; }
       if (ev.k === 'beam') { const y0 = ev.y + 12, a = Math.atan2(ev.y2 - ev.y, ev.x2 - ev.x), m = muzzle(ev.x, y0, a, 99); ev = Object.assign({}, ev, { x: m[0], y: m[1], y2: ev.y2 + 9 }); }
       if (ev.k === 'bolt') { const [f, g] = ev.pts, x = f[0], y = f[1], m = muzzle(x, y, Math.atan2(g[1] - y, g[0] - x), AB.dist(x, y, g[0], g[1])); ev = Object.assign({}, ev, { pts: [[m[0], m[1] + 10], ...ev.pts.slice(1)] }); }
     }
+    Sound.src = ev; // звук знает, какое событие его вызвало (js/sound.js)
     const near = (ev.x === undefined) ? 1 : AB.clamp(1 - AB.dist(ev.x, ev.y, FX.listener.x, FX.listener.y) / 900, 0, 1);
     switch (ev.k) {
       case 'msg': if (ev.p === -1 || ev.p === FX.myId) { FX.toast(ev.s, ev.c); } break;
@@ -212,6 +213,7 @@
       case 'rustle': burst(ev.x, ev.y - 10, 6, ['#4f8a3a', '#6fa84a'], 60, { type: 'leaf', g: 40, life: 1.5, up: 0.3 }); break;
       case 'thud': burst(ev.x, ev.y, 5, ['#aaa', '#777'], 80); break;
     }
+    Sound.src = null;
   };
 
   FX.update = function (dt) {
@@ -254,11 +256,13 @@
     s.connect(f); f.connect(g); g.connect(a.destination); s.start(t0);
   }
   Sound.play = function (k, v) {
+    if (AB.Tones && AB.Hardcore.on()) { AB.Tones.play(k, v, Sound.src); return; }
     if (!Sound.ctx || v <= 0.02) return;
     const now = performance.now();
     if (Sound.last[k] && now - Sound.last[k] < 45) return;
     Sound.last[k] = now;
-    const V = window.CONFIG.SOUND_VOLUME * v;
+    const V = window.CONFIG.SOUND_VOLUME * v * (AB.Tones ? AB.Tones.vol.fx / 60 : 1);
+    if (V <= 0) return;
     try {
       switch (k) {
         case 'chop': { const f = 150 + Math.random() * 70; noise(0.06, V * 0.8, 1900, 1.4); tone(f, 0.09, 'triangle', V * 0.55, 0.55); tone(f * 2.7, 0.05, 'square', V * 0.07, 0.5, 0.012); break; } // треск щепы + деревянный стук, высота слегка плавает

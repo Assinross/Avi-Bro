@@ -463,7 +463,7 @@
     ctx.translate(x, y); ctx.scale(K, K); ctx.translate(-x, -y);
     if (detail && !p.dead) { // наклон вперёд на ходу (на бегу сильнее), отдача в начале удара, «дыхание» на месте
       const lean = mv ? Math.cos(a) * (p.run ? 0.13 : 0.06) : 0;
-      const rk = p.sw > 0.18 ? (p.sw - 0.18) / 0.12 : 0, sa = p.sa === undefined ? a : p.sa;
+      const rk = AB.Hardcore.on() ? -swingPose(p).push * 0.45 : p.sw > 0.18 ? (p.sw - 0.18) / 0.12 : 0, sa = p.sa === undefined ? a : p.sa;
       ctx.translate(x - Math.cos(sa) * rk * 1.6, y + 9 - Math.sin(sa) * rk * 1.2); ctx.rotate(lean); ctx.scale(1, 1 + (mv ? 0 : Math.sin(t * 2) * 0.015)); ctx.translate(-x, -(y + 9));
     }
     if (p.dead) { ctx.globalAlpha = 0.5; ctx.translate(x, y); ctx.rotate(1.3); ctx.translate(-x, -y); }
@@ -523,22 +523,31 @@
     const swinging = p.sw > 0;
     let wa = a;
     if (swinging) { wa = p.sa; const k = 1 - p.sw / 0.3; wa += AB.lerp(-1.3, 1.1, AB.smooth(Math.min(1, k * 1.4))); }
-    // прицеливание: сразу по выстрелу, потом плавно обратно по ходу героя
-    const aiming = AB.Hardcore.on() && p._aimT > 0 && !p.dead && !p._noTag;
-    let kick = 0;
-    if (aiming) { wa = a + AB.angDiff(a, p._aim) * Math.min(1, p._aimT / 0.15); kick = Math.max(0, p._aimT - 0.33) / 0.12 * 3.5; }
-    const hx = x + (aiming ? Math.cos(wa) * (9 - kick) : Math.cos(wa + 0.35) * 10), hy = by + (aiming ? Math.sin(wa) * (9 - kick) : Math.sin(wa + 0.35) * 7);
-    const weaponUp = aiming ? Math.sin(wa) < -0.35 : facingUp; // оружие вверх - рисуем за героем
+    // прицеливание: угол и плавность считает animateEntities (main.js), здесь только рисуем
+    const hold = AB.Hardcore.on() && !p.dead && !p._noTag && p._wa !== undefined && !(swinging && !(p._aimT > 0)), aw = hold ? p._aimW || 0 : 0;
+    const aiming = hold && p._aimT > 0;
+    const chop = AB.Hardcore.on() && swinging, pose = chop ? swingPose(p) : null; // топор: замах и один рубящий удар, а не вращение
+    if (hold) wa = p._wa;
+    else if (chop) wa = pose.a;
+    const hx = x + Math.cos(wa + 0.35 * (1 - aw)) * (10 - aw + (chop && !hold ? pose.push : 0)), hy = by + Math.sin(wa + 0.35 * (1 - aw)) * (7 + aw * 2);
+    const weaponUp = hold ? p._wup : chop ? Math.sin(p.sa) < -0.6 : facingUp; // оружие вверх - рисуем за героем
+    const left = hold ? p._wl : Math.cos(wa) < 0;
     const hand = (hx2, hy2) => {
       if (detail && L.handsId === 'mitts') { S().circle(ctx, hx2, hy2, 4.6, O); S().circle(ctx, hx2, hy2, 3.9, '#efe6d0'); } // меховая оторочка
       S().circle(ctx, hx2, hy2, 3.7, O); S().circle(ctx, hx2, hy2, 2.8, L.hand); S().circle(ctx, hx2 - 0.8, hy2 - 0.8, 0.9, 'rgba(255,255,255,0.3)');
       if (detail && L.handsId === 'bracer') { ctx.strokeStyle = '#d0d8e0'; ctx.lineWidth = 1.1; ctx.beginPath(); ctx.arc(hx2, hy2, 3.3, 0, TAU); ctx.stroke(); } // металлический щиток
       if (detail && L.trims[2]) { ctx.strokeStyle = L.trims[2]; ctx.lineWidth = 0.7; ctx.beginPath(); ctx.arc(hx2, hy2, 4.1, 0, TAU); ctx.stroke(); }
     };
+    const drawTool = (tx, ty) => {
+      ctx.save(); ctx.translate(tx, ty); ctx.rotate(pose.a); ctx.scale(1.15, -1.15 * pose.side); // лезвие вперёд по удару
+      if (p.sk === 'pick') drawPickaxe(ctx); else drawAxe(ctx);
+      ctx.restore(); hand(tx, ty);
+    };
     const drawWeaponHand = () => {
+      if (chop && !hold) { drawTool(hx, hy); return; }
       ctx.save(); ctx.translate(hx, hy); ctx.rotate(wa);
-      if (AB.Hardcore.on() && Math.cos(wa) < 0) ctx.scale(1, -1); // влево - зеркально, а не вверх ногами
-      if (aiming && p.prof === 'programmer') ctx.translate(0, 3.5); // ствол на одной линии с лучом
+      if (AB.Hardcore.on() && left) ctx.scale(1, -1); // влево - зеркально, а не вверх ногами
+      if (hold && p.prof === 'programmer') ctx.translate(0, 3.5); // ствол на одной линии с лучом
       if (AB.Hardcore.on() && (aiming || !swinging)) AB.ForestArt.weapon(ctx, p.prof);
       else if (p.sk === 'pick' && swinging) drawPickaxe(ctx);
       else drawAxe(ctx);
@@ -546,7 +555,8 @@
     };
     const lhx = x + Math.cos(wa - 0.9) * 9, lhy = by + Math.sin(wa - 0.9) * 6;
     if (weaponUp) drawWeaponHand();
-    hand(lhx, lhy);
+    if (chop && hold) drawTool(x + Math.cos(pose.a) * (9 + pose.push), by + Math.sin(pose.a) * (7 + pose.push)); // идёт бой: оружие в одной руке, топор в другой
+    else hand(lhx, lhy);
     // голова
     const hy2 = by - 11;
     if (AB.Hardcore.on() && !p.eq?.head) {
@@ -626,6 +636,17 @@
       ctx.save(); ctx.beginPath(); ctx.arc(x, hy2, 7.6, 0, TAU); ctx.clip(); ctx.fillStyle = c; ctx.fillRect(x - 9, hy2 - 9, 18, up ? 14 : 6); ctx.fillStyle = '#fff'; for (let i = -6; i < 7; i += 4) ctx.fillRect(x + i, hy2 - 5, 1.2, 1.2); ctx.restore();
       ctx.fillStyle = c; ctx.beginPath(); ctx.moveTo(x - Math.cos(a) * 7, hy2 - 3); ctx.lineTo(x - Math.cos(a) * 13, hy2 + 1 + Math.sin(t * 8) * 1.5); ctx.lineTo(x - Math.cos(a) * 12, hy2 + 4); ctx.fill();
     }
+  }
+  // Поза удара по времени: замах назад (0..hit-0.08), рывок по цели, упор, возврат. side: 1 - бьём вправо, -1 - влево
+  function swingPose(p) {
+    const H = C().HARDCORE.swing, t = p._swT, sa = p.sa || 0, side = Math.cos(sa) >= 0 ? 1 : -1;
+    if (!(p.sw > 0) || t === undefined) return { a: sa, side, push: 0 };
+    const back = 1.75, go = H.hit - 0.08, E = AB.smooth;
+    let off, push;
+    if (t < go) { const k = E(Math.min(1, t / (go * 0.8))); off = -back * k; push = -3 * k; }
+    else if (t < H.hit) { const k = ((t - go) / 0.08) ** 2; off = AB.lerp(-back, 0.18, k); push = AB.lerp(-3, 5, k); }
+    else { const u = t - H.hit, k = E(AB.clamp((u - 0.1) / Math.max(0.05, H.dur - H.hit - 0.1), 0, 1)); off = AB.lerp(0.18 - Math.sin(Math.min(1, u / 0.1) * Math.PI) * 0.14, -0.35, k); push = AB.lerp(5, 0, k); }
+    return { a: sa + off * side, side, push };
   }
   function drawAxe(ctx) {
     ctx.lineCap = 'round';
@@ -1962,7 +1983,7 @@
   }
   // Молодой побег: растёт от ростка до маленького деревца
   function drawSapling(ctx, o, k, t) {
-    const x = o.x, y = o.y, h = 6 + k * 34, sway = Math.sin(t * 1.5 + o.x) * (1 + k);
+    const x = o.x, y = o.y, h = 6 + k * 34, sway = AB.Hardcore.on() ? 0 : Math.sin(t * 1.5 + o.x) * (1 + k);
     S().ell(ctx, x, y + 2, 5 + k * 10, 2 + k * 3, 'rgba(0,0,0,0.25)');
     ctx.strokeStyle = '#3a2616'; ctx.lineWidth = 1.5 + k * 2.5; ctx.lineCap = 'round';
     ctx.beginPath(); ctx.moveTo(x, y); ctx.quadraticCurveTo(x + sway * 0.5, y - h * 0.5, x + sway, y - h); ctx.stroke();
@@ -2048,7 +2069,7 @@
     if (d.kind === 'flowers') { // цветы луга: головки качаются на ветру
       for (let k = 0; k < 4; k++) {
         const h = (d.v * 997 + k * 131) % 1, ox = (h - 0.5) * 22, oy = (((h * 7.13) % 1) - 0.5) * 14;
-        const sw = Math.sin(t * 2 + d.x * 0.05 + k) * 1.2, x = d.x + ox, y = d.y + oy;
+        const sw = AB.Hardcore.on() ? 0 : Math.sin(t * 2 + d.x * 0.05 + k) * 1.2, x = d.x + ox, y = d.y + oy;
         ctx.strokeStyle = '#3f7a2a'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + sw, y - 6); ctx.stroke();
         const col = ['#f4f4ec', '#ffd84a', '#c89af0', '#f08ab0'][(k + Math.floor(d.v * 4)) % 4];
         S().circle(ctx, x + sw, y - 7, 2.2, col); S().circle(ctx, x + sw, y - 7, 0.9, '#e0a020');
@@ -2531,11 +2552,11 @@
           if (o.shake > 0) {
             ctx.save(); ctx.translate(o.x, o.y); ctx.rotate(Math.sin(t * 50) * o.shake * 0.12); ctx.translate(-o.x, -o.y);
             drawSprite(ctx, tree, o.x, o.y, o.s, alpha); ctx.restore();
-          } else if (!R.lowQ) { // крона качается на ветру, каждое дерево в своей фазе; в грозу сильнее
+          } else if (!R.lowQ && !hc) { // (в Хардкоре лес неподвижен) крона качается на ветру, каждое дерево в своей фазе; в грозу сильнее
             const sh = (Math.sin(t * 1.3 + o.x * 0.013 + o.y * 0.007) * 1.4 + Math.sin(t * 2.9 + o.x * 0.05) * 0.4) * windK;
             const s2 = o.s / (tree.k || 1);
             if (alpha !== undefined) ctx.globalAlpha = alpha;
-            AB.blitSway(ctx, tree.c, o.x - tree.ox * s2, o.y - tree.oy * s2, tree.c.width * s2, tree.c.height * s2, tree.ox * s2, tree.oy * s2, sh, 0.32, hc);
+            AB.blitSway(ctx, tree.c, o.x - tree.ox * s2, o.y - tree.oy * s2, tree.c.width * s2, tree.c.height * s2, tree.ox * s2, tree.oy * s2, sh, 0.32);
             if (alpha !== undefined) ctx.globalAlpha = 1;
           } else drawSprite(ctx, tree, o.x, o.y, o.s, alpha);
           break;
@@ -3484,7 +3505,8 @@
         }
         // перезарядка
         const cdLeft = me.abT ? me.abT[a.id] || 0 : 0, S0 = AB.Sim.abStats(G, me, def, a.lv);
-        if (cdLeft > 0.05 && S0.cd > 0.5 && def.kind !== 'orbit' && def.kind !== 'aura' && def.kind !== 'drone') { ctx.fillStyle = 'rgba(0,0,0,0.5)'; const k2 = Math.min(1, cdLeft / S0.cd); roundRect(ctx, x, hy + sz * (1 - k2), sz, sz * k2, 6); ctx.fill(); }
+        // в Хардкоре быстрое оружие и ожидание цели (0.2 с) не затемняются: иначе значок мелькает
+        if (cdLeft > (AB.Hardcore.on() ? 0.21 : 0.05) && S0.cd > (AB.Hardcore.on() ? 1.5 : 0.5) && def.kind !== 'orbit' && def.kind !== 'aura' && def.kind !== 'drone') { ctx.fillStyle = 'rgba(0,0,0,0.5)'; const k2 = Math.min(1, cdLeft / S0.cd); roundRect(ctx, x, hy + sz * (1 - k2), sz, sz * k2, 6); ctx.fill(); }
         { const nL = cfg.ABILITY_MAX_LEVEL, pw = (sz - 12) / nL; for (let l = 0; l < nL; l++) { ctx.fillStyle = l < a.lv ? (l >= 5 ? '#ffd24a' : l >= 3 ? '#dfe8ee' : '#6ac8ff') : 'rgba(255,255,255,0.15)'; ctx.fillRect(x + 6 + l * pw, hy + sz - 8, pw - 1.5, 4); } }
         R.slots.push({ x, y: hy, w: sz, h: sz, name: `${def.name} · ур. ${a.lv}${def.start ? ' (начальное оружие)' : ''}`, desc: `${def.desc} · урон ${Math.round(S0.dmg * 10) / 10}` });
       };
@@ -3803,7 +3825,7 @@
         const pc = cfg.PROFESSIONS[def.prof].color;
         ctx.font = 'bold 21px "DejaVu Sans", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = pc; ctx.fillText(def.icon, x + sz / 2, hy + sz / 2 - 3);
         const cdLeft = me.abT ? me.abT[a.id] || 0 : 0, S0 = AB.Sim.abStats(G, me, def, a.lv);
-        if (cdLeft > 0.05 && S0.cd > 0.5 && !['orbit', 'aura', 'drone'].includes(def.kind)) { ctx.fillStyle = 'rgba(0,0,0,0.5)'; const k2 = Math.min(1, cdLeft / S0.cd); roundRect(ctx, x, hy + sz * (1 - k2), sz, sz * k2, 6); ctx.fill(); }
+        if (cdLeft > (AB.Hardcore.on() ? 0.21 : 0.05) && S0.cd > (AB.Hardcore.on() ? 1.5 : 0.5) && !['orbit', 'aura', 'drone'].includes(def.kind)) { ctx.fillStyle = 'rgba(0,0,0,0.5)'; const k2 = Math.min(1, cdLeft / S0.cd); roundRect(ctx, x, hy + sz * (1 - k2), sz, sz * k2, 6); ctx.fill(); }
         const nL = cfg.ABILITY_MAX_LEVEL, pw = (sz - 10) / nL;
         for (let l = 0; l < nL; l++) { ctx.fillStyle = l < a.lv ? (l >= 5 ? '#ffd24a' : l >= 3 ? '#dfe8ee' : '#6ac8ff') : 'rgba(255,255,255,0.15)'; ctx.fillRect(x + 5 + l * pw, hy + sz - 7, pw - 1.2, 3.5); }
         R.slots.push({ x, y: hy, w: sz, h: sz, name: `${def.name} · ур. ${a.lv}`, desc: def.desc });

@@ -335,3 +335,6 @@ body.touch #trader { justify-content: flex-end; align-items: flex-end; padding-b
 .xmini { background: none; border: 0; color: #cdd8e6; font-size: 15px; cursor: pointer; }
 
 @media (min-width: 900px) { #lvCards.four { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+
+.opt.optvol { justify-content: space-between; align-items: center; }
+.opt.optvol input { width: 150px; accent-color: #ffd24a; }

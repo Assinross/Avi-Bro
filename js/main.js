@@ -1482,7 +1482,15 @@
 
   function animateEntities(G, dt) {
     const step = (e) => {
-      if (e._aimT > 0) e._aimT -= dt;
+      if (!e.type) { if (e.sw > (e._sw0 || 0) + 0.1) e._swT = 0; else if (e._swT !== undefined) e._swT += dt; e._sw0 = e.sw; } // время с начала удара топором
+      if (!e.type && AB.Hardcore.on()) { // оружие поворачивается плавно и между выстрелами остаётся на цели
+        const on = e._aimT > 0; if (on) e._aimT -= dt;
+        e._aimW = (e._aimW || 0) + ((on ? 1 : 0) - (e._aimW || 0)) * Math.min(1, dt * (on ? 30 : 7));
+        const to = on ? e._aim : e.a || 0; if (e._wa === undefined) e._wa = to;
+        e._wa += AB.angDiff(e._wa, to) * Math.min(1, dt * (on ? 32 : 9));
+        const c = Math.cos(e._wa), s = Math.sin(e._wa); // запас у границ, чтобы оружие не мигало между сторонами
+        if (Math.abs(c) > 0.12) e._wl = c < 0; if (s < -0.45) e._wup = true; else if (s > -0.25) e._wup = false;
+      }
       if (e._lx === undefined) { e._lx = e.x; e._ly = e.y; e._walk = Math.random() * 6; }
       const d = Math.hypot(e.x - e._lx, e.y - e._ly);
       e._walk += d * 0.22;
@@ -1577,6 +1585,11 @@
     $('optRun').checked = App.runAlways;
     $('optRun').addEventListener('change', (e) => setRunAlways(e.target.checked, false));
     $('optLowQ').checked = !!AB.Render.lowQ;
+    for (const [id, k] of [['optVol', 'fx'], ['optAmb', 'amb']]) {
+      const r = $(id); r.value = AB.Tones.vol[k];
+      r.addEventListener('input', () => AB.Tones.setVol(k, +r.value));
+      if (k === 'fx') r.addEventListener('change', () => { AB.Sound.unlock(); AB.Sound.src = { k: 'shoot', w: 'arrow' }; AB.Sound.play('bow', 1); AB.Sound.src = null; });
+    }
     $('optLowQ').addEventListener('change', (e) => setLowQ(e.target.checked, true));
     try { AB.Render.showFps = localStorage.getItem('avibro-fps') !== '0'; } catch (e) { AB.Render.showFps = true; }
     $('optFps').checked = AB.Render.showFps;
