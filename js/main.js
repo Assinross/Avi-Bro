@@ -1010,6 +1010,10 @@
         const rb = document.createElement('div'); rb.className = 'asp';
         const hasKiln = G.structs.some(q => q.kind === 'kiln'), to = G.store.botTo === 'kiln' ? 'kiln' : 'mill';
         rb.innerHTML = `<div class="ah"><span>Робот-лесоруб</span><span>${to === 'kiln' ? 'в углежог' : 'на лесопилку'}</span></div><div class="an">Куда робот возит бревна${hasKiln ? '' : ' (углежог ещё не построен - пока везёт на лесопилку)'}:</div><button class="btn small${to === 'mill' ? ' gold' : ''}">На лесопилку</button> <button class="btn small${to === 'kiln' ? ' gold' : ''}">В углежог</button>`;
+        if (AB.Hardcore.on()) { // понятный выбор: доски или топливо
+          const bs = rb.querySelectorAll('button'); bs[0].textContent = 'Доски (лесопилка)'; bs[1].textContent = 'Топливо (углежог)';
+          rb.querySelector('.an').textContent = hasKiln ? 'Доски нужны для построек и улучшений. Топливо: печь делает из бревен уголь, и он сам уходит в костёр. Когда печь полна, робот возит бревна на доски.' : 'Чтобы робот добывал топливо для костра, постройте углежог (клавиша G). Пока он возит бревна на доски.';
+        }
         rb.querySelectorAll('button').forEach((bt, i) => bt.addEventListener('click', () => { AB.Sound.play('click', 1); sendCmd2('botto', i ? 'kiln' : 'mill', 0); }));
         box2.appendChild(rb);
       }
@@ -1417,6 +1421,7 @@
     const running = !choosing && !(App.paused && alone()) && !G.over;
     if (running) {
       controlLocal(me, dt);
+      if (AB.Hardcore.on()) AB.Hardcore.drift(G, me, dt);
       if (App.mode === 'solo' || App.mode === 'host') {
         AB.Sim.update(G, dt);
         if (G.saveReq) { G.saveReq = false; saveGame(); }

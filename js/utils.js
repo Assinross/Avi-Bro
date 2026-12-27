@@ -105,8 +105,8 @@ window.AB = window.AB || {};
     }
     ctx.setTransform(m);
   };
-  AB.blit = function (ctx, img, dx, dy, dw, dh, ax, ay) {
-    const m = ctx.getTransform();
+  AB.blit = function (ctx, img, dx, dy, dw, dh, ax, ay, tm) { // tm - уже известное преобразование (не спрашивать холст на каждый спрайт)
+    const m = tm || ctx.getTransform();
     const iw = img.width, ih = img.height;
     if (m.b !== 0 || m.c !== 0 || m.a <= 0 || Math.abs(m.a - m.d) > 1e-6 || !iw || !ih) { ctx.drawImage(img, dx, dy, dw, dh); return; }
     const S = Math.round(m.a * dw / iw * 20) / 20;              // шаг масштаба ~4% — глазу незаметно

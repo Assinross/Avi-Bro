@@ -31,7 +31,7 @@
 
   R.setWorld = function (W) {
     resizeLightLayers();
-    worldRef = W; chunks = new Map(); bakeQueue = []; stale = []; lastView = null;
+    worldRef = W; chunks = new Map(); bakeQueue = []; stale = []; lastView = null; job = null;
     const n = Math.ceil(W.size / CHUNK);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) bakeQueue.push([x, y]);
     const cx = W.camp.x / CHUNK, cy = W.camp.y / CHUNK;
@@ -52,12 +52,14 @@
     if (tx < 0 || ty < 0 || tx >= W.N || ty >= W.N) return AB.G_GRASS;
     return W.ground[ty * W.N + tx];
   }
-  function bakeChunk(W, cx, cy) {
+  function bakeChunk(W, cx, cy) { const it = bakeSteps(W, cx, cy); let r; do r = it.next(); while (!r.done); return r.value; }
+  // Кусок земли по частям: после каждой порции строк можно остановиться и продолжить в следующем кадре
+  function* bakeSteps(W, cx, cy) {
     const cells = CHUNK / 4;
     const small = AB.canvas(cells, cells), sctx = small.getContext('2d');
     const img = sctx.createImageData(cells, cells), d = img.data;
     const seed = W.seed, hc = AB.Hardcore.on(), radius = C().CAMP_RADIUS_TILES * W.T;
-    for (let j = 0; j < cells; j++) for (let i = 0; i < cells; i++) {
+    for (let j = 0; j < cells; j++) { if (j && j % 6 === 0) yield; for (let i = 0; i < cells; i++) {
       const wx = cx * CHUNK + i * 4 + 2, wy = cy * CHUNK + j * 4 + 2;
       const jx = (AB.noise(wx / 23, wy / 23, seed + 3) - 0.5) * 26, jy = (AB.noise(wx / 23, wy / 23, seed + 4) - 0.5) * 26;
       let g = groundAt(W, wx + jx, wy + jy);
@@ -112,7 +114,8 @@
       const jit = (h - 0.5) * 14;
       const k = (j * cells + i) * 4;
       d[k] = AB.clamp(c[0] + jit, 0, 255); d[k + 1] = AB.clamp(c[1] + jit, 0, 255); d[k + 2] = AB.clamp(c[2] + jit * 0.6, 0, 255); d[k + 3] = 255;
-    }
+    } }
+    yield;
     sctx.putImageData(img, 0, 0);
     const cv = AB.canvas(CHUNK, CHUNK), ctx = cv.getContext('2d');
     ctx.imageSmoothingEnabled = hc;
@@ -120,6 +123,7 @@
     // детали
     const T = W.T, TPC = CHUNK / T, t0x = cx * TPC, t0y = cy * TPC;
     for (let ty = t0y; ty < t0y + TPC; ty++) for (let tx = t0x; tx < t0x + TPC; tx++) {
+      if (tx === t0x) yield;
       if (tx >= W.N || ty >= W.N) continue;
       const g = W.ground[ty * W.N + tx];
       const lx = (tx - t0x) * T, ly = (ty - t0y) * T;
@@ -292,17 +296,27 @@
   function getChunk(W, cx, cy) {
     const key = ckey(cx, cy);
     let c = chunks.get(key);
-    if (!c) { c = bakeChunk(W, cx, cy); chunks.set(key, c); }
+    if (!c) {
+      if (job && job.key === key) { while (!jobStep()); return chunks.get(key); } // уже начат - доделать
+      c = bakeChunk(W, cx, cy); chunks.set(key, c);
+    }
     return c;
   }
   // Фоновая выпечка земли в пределах бюджета кадра: сначала окрестности лагеря,
   // потом куски, которые скоро попадут в кадр (с запасом по ходу движения), и перерисовка выросших полян.
-  let prevCam = null;
+  let prevCam = null, job = null; // job - кусок земли, который печётся сейчас (Хардкор)
+  function jobStep() { const r = job.it.next(); if (r.done) { chunks.set(job.key, r.value); job = null; } return r.done; }
   R.bakeIdle = function (n, budget) {
     if (!worldRef) return;
-    const W = worldRef, t0 = performance.now(), ms = budget || 4;
+    const hc = AB.Hardcore.on(), W = worldRef, t0 = performance.now(), ms = hc ? C().HARDCORE.view.bake : budget || 4;
     const more = () => performance.now() - t0 < ms;
-    while (n-- > 0 && bakeQueue.length) { const q = bakeQueue.pop(); getChunk(W, q[0], q[1]); if (!more()) return; }
+    // начать кусок и печь, пока есть время; false - время вышло, продолжим в следующем кадре
+    const bake = (cx, cy) => { job = { key: ckey(cx, cy), it: bakeSteps(W, cx, cy) }; return work(); };
+    const work = () => { while (job) { if (!more()) return false; jobStep(); } return true; };
+    if (hc) {
+      if (!work()) return;
+      while (bakeQueue.length) { const q = bakeQueue.pop(); if (!chunks.has(ckey(q[0], q[1])) && !bake(q[0], q[1])) return; }
+    } else while (n-- > 0 && bakeQueue.length) { const q = bakeQueue.pop(); getChunk(W, q[0], q[1]); if (!more()) return; }
     if (!lastView) return;
     const v = lastView, nC = Math.ceil(W.size / CHUNK);
     // упреждение: смотрим туда, куда движется камера
@@ -320,11 +334,11 @@
         const d = ((cx + 0.5) * CHUNK - fx) ** 2 + ((cy + 0.5) * CHUNK - fy) ** 2;
         if (d < bd) { bd = d; best = [cx, cy]; }
       }
-      if (best) { getChunk(W, best[0], best[1]); continue; }
+      if (best) { if (hc) { if (!bake(best[0], best[1])) return; } else getChunk(W, best[0], best[1]); continue; }
       // выросшие поляны: перепекаем по одному куску, старый остаётся на экране до готовности
       if (!stale.length) break;
       const key = stale.pop();
-      if (chunks.has(key)) chunks.set(key, bakeChunk(W, key % 4096, Math.floor(key / 4096)));
+      if (chunks.has(key)) { if (hc) { if (!bake(key % 4096, Math.floor(key / 4096))) return; } else chunks.set(key, bakeChunk(W, key % 4096, Math.floor(key / 4096))); }
     }
   };
   R.bakeProgress = function () { const t = Math.pow(Math.ceil(worldRef.size / CHUNK), 2); return 1 - bakeQueue.length / t; };
@@ -1477,6 +1491,28 @@
     else if (t.sh === 'l') { ctx.save(); ctx.translate(t.x, t.y); ctx.rotate(t.a); ctx.rect(0, -t.w / 2, t.len * grow, t.w); ctx.restore(); }
     else if (t.sh === 'k') { ctx.moveTo(t.x, t.y); ctx.arc(t.x, t.y, t.len * grow, t.a - t.w, t.a + t.w); ctx.closePath(); }
   }
+  // Следы боссов: ствол поперёк пути, лужа, притяжение голема
+  function drawZone(ctx, z, t) {
+    const prog = z.prog !== undefined ? z.prog : z.t / z.life, a = Math.min(1, (1 - prog) * 5);
+    ctx.save(); ctx.globalAlpha = a; ctx.translate(z.x, z.y);
+    if (z.k === 'log') {
+      const h = z.w * 0.3; ctx.rotate(z.a);
+      ctx.fillStyle = 'rgba(8,18,10,0.35)'; roundRect(ctx, 4, -h + 8, z.len, h * 2, h); ctx.fill();
+      ctx.fillStyle = '#2a190f'; roundRect(ctx, 0, -h - 2, z.len, h * 2 + 4, h); ctx.fill();
+      ctx.fillStyle = '#6e4a2c'; roundRect(ctx, 2, -h, z.len - 4, h * 2, h); ctx.fill();
+      ctx.fillStyle = '#8d6540'; roundRect(ctx, 8, -h + 2, z.len - 24, h * 0.6, h * 0.3); ctx.fill();
+      ctx.strokeStyle = '#4a2f1b'; ctx.lineWidth = 1.6; ctx.beginPath(); for (let i = 1; i < 7; i++) { const x = i * z.len / 7; ctx.moveTo(x - 12, h * 0.3); ctx.lineTo(x + 10, h * 0.45); } ctx.stroke();
+      S().ell(ctx, 6, 0, h * 0.55, h, '#c79a63'); S().ell(ctx, 6, 0, h * 0.3, h * 0.55, '#a87b48');
+      for (let i = 0; i < 5; i++) { const x = z.len * (0.55 + i * 0.1), y = (i % 2 ? 1 : -1) * h; S().ell(ctx, x, y, 13, 7, i % 2 ? '#2f6148' : '#477041'); }
+    } else if (z.k === 'mud') {
+      S().ell(ctx, 0, 0, z.r, z.r * 0.92, 'rgba(24,40,26,0.55)'); S().ell(ctx, 0, 0, z.r * 0.9, z.r * 0.82, 'rgba(92,140,58,0.5)');
+      for (let i = 0; i < 6; i++) { const q = (t * 0.7 + i * 0.17) % 1, b = i * 2.4, d = z.r * 0.62 * ((i * 0.37) % 1); S().circle(ctx, Math.cos(b) * d, Math.sin(b) * d, 2 + q * 5, `rgba(190,230,110,${0.55 * (1 - q)})`); }
+    } else if (z.k === 'pull') {
+      ctx.globalAlpha = 1; ctx.lineWidth = 3;
+      for (let i = 0; i < 4; i++) { const q = 1 - (t * 0.9 + i / 4) % 1; ctx.strokeStyle = `rgba(200,170,255,${0.5 * (1 - q)})`; ctx.beginPath(); ctx.arc(0, 0, Math.max(1, z.r * q), 0, TAU); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
   function drawTele(ctx, t, time) {
     const prog = t.prog !== undefined ? t.prog : Math.min(1, t.t / t.dur);
     const col = t.fr ? '255,170,40' : '255,40,30';
@@ -1687,9 +1723,9 @@
       const g = ctx.createRadialGradient(x - 2, y - 6, 1, x - 2, y - 6, 16); g.addColorStop(0, `rgba(255,120,40,${fl})`); g.addColorStop(1, 'rgba(255,90,20,0)');
       ctx.fillStyle = g; ctx.fillRect(x - 18, y - 22, 32, 22); ctx.restore();
       if (Math.random() < 0.1) AB.FX.add({ t: 'smoke', x: x + 8, y: y - 60, z: 0, vx: 3 + Math.random() * 4, vy: -3, vz: 16, g: -4, life: 2.4, size: 6, c: 'rgba(90,90,90,' });
-      const per = C().KILN.logsPerCoal, have = (s.logs || 0) % per;
+      const per = C().KILN.logsPerCoal, burn = AB.Hardcore.on() && s.logs >= per, have = burn ? per : (s.logs || 0) % per;
       if (have > 0 || near) hpBar(ctx, x, y + 22, 34, have / per, '#ff9a4a');
-      if (near) label(ctx, `Углежог · бревна ${have}/${per} до угля`, x, y - 74, '#ffb36b');
+      if (near) label(ctx, burn ? `Углежог · обжигает уголь, бревен ${s.logs}` : `Углежог · бревна ${have}/${per} до угля`, x, y - 74, '#ffb36b');
     } else if (s.kind === 'townhall') {
       Bd().draw(ctx, 'townhall', x, y);
       if (Math.random() < 0.06) AB.FX.add({ t: 'smoke', x: x - 45, y: y - 100, z: 0, vx: 4 + Math.random() * 4, vy: -3, vz: 16, g: -4, life: 2.2, size: 6, c: 'rgba(120,120,120,' });
@@ -1903,10 +1939,10 @@
   }
 
   /* ============================ ОБЪЕКТЫ ============================ */
-  function drawSprite(ctx, sp, x, y, s, alpha) {
+  function drawSprite(ctx, sp, x, y, s, alpha, tm) {
     s = (s || 1) / (sp.k || 1);
     if (alpha !== undefined) ctx.globalAlpha = alpha;
-    AB.blit(ctx, sp.c, x - sp.ox * s, y - sp.oy * s, sp.c.width * s, sp.c.height * s, sp.ox * s, sp.oy * s);
+    AB.blit(ctx, sp.c, x - sp.ox * s, y - sp.oy * s, sp.c.width * s, sp.c.height * s, sp.ox * s, sp.oy * s, tm);
     if (alpha !== undefined) ctx.globalAlpha = 1;
   }
   function drawFire(ctx, f, t, near) {
@@ -2508,6 +2544,7 @@
     for (const b of (G.bolts || [])) drawBoltWarn(ctx, b, t);
     if (ui && ui.sel) { const b = AB.Sim.buildingByRef(G, ui.sel); if (b) selRing(ctx, b.o.x, b.o.y, (b.o.r || 30) + 14, t); }
     for (const mn of G.mines) drawMine(ctx, mn, t);
+    if (AB.Hardcore.on() && G.hz) for (const hz of G.hz) drawZone(ctx, hz, t);
     if (!(AB.Survival && AB.Survival.on(G))) for (const te of G.tele) drawTele(ctx, te, t); // Выживание: зон на земле нет - читается поза
     for (const s of G.structs) if (s.x > x0 && s.x < x1 && s.y > y0 && s.y < y1) vis.push({ y: s.y, k: 9, o: s });
     if (G.kitchen) vis.push({ y: G.kitchen.y, k: 10, o: G.kitchen });
@@ -2536,6 +2573,7 @@
     const OCC_BOX = { kiln: [50, 64], townhall: [66, 112], workshop: [52, 100], exchange: [50, 100], shop: [50, 86], tower: [26, 128], wall: [20, 44], turret: [14, 38] };
     const see = (on) => { if (on) ctx.globalAlpha = SEE; };
     const windK = { storm: 2.4, rain: 1.5, snow: 1.2 }[(G.wx && G.wx.id) || ''] || 0.8; // сила ветра для крон
+    const TM = ctx.getTransform(); // одно на весь кадр: деревья рисуются без поворотов
     for (const v of vis) {
       const o = v.o;
       switch (v.k) {
@@ -2558,7 +2596,7 @@
             if (alpha !== undefined) ctx.globalAlpha = alpha;
             AB.blitSway(ctx, tree.c, o.x - tree.ox * s2, o.y - tree.oy * s2, tree.c.width * s2, tree.c.height * s2, tree.ox * s2, tree.oy * s2, sh, 0.32);
             if (alpha !== undefined) ctx.globalAlpha = 1;
-          } else drawSprite(ctx, tree, o.x, o.y, o.s, alpha);
+          } else drawSprite(ctx, tree, o.x, o.y, o.s, alpha, TM);
           break;
         }
         case 1:
@@ -2707,6 +2745,20 @@
     return out;
   }
   R.visionPoly = visionPoly;
+  // Хардкор: лучей вдвое меньше, а их длина меняется плавно - просветы между деревьями не мелькают на ходу
+  let softR = null, softAt = 0;
+  function softPoly(W, x, y, wr, VB) {
+    const n = VB.rays >> 1, p = visionPoly(W, x, y, wr, { rays: n, step: VB.step, treeDepth: VB.treeDepth, canopy: VB.canopy, pad: VB.pad });
+    const fresh = !softR || softR.length !== n || R.time - softAt > 0.5 || R.time < softAt, k = fresh ? 1 : Math.min(1, (R.time - softAt) * 9);
+    if (fresh) softR = new Float32Array(n);
+    softAt = R.time;
+    for (let i = 0; i < n; i++) { const d = Math.hypot(p[i][0] - x, p[i][1] - y); softR[i] += (d - softR[i]) * k; }
+    for (let i = 0; i < n; i++) {
+      const r = (softR[(i + n - 1) % n] + softR[i] * 2 + softR[(i + 1) % n]) / 4, a = (i / n) * TAU;
+      p[i][0] = x + Math.cos(a) * r; p[i][1] = y + Math.sin(a) * r;
+    }
+    return p;
+  }
 
   // Готовые «пятна» света вместо градиентов каждый кадр: рисуются одной drawImage, в разы дешевле
   const SPR = {};
@@ -2779,8 +2831,20 @@
       ctx.moveTo(cx + Math.cos(rot) * rx, cy + Math.sin(rot) * rx); ctx.ellipse(cx, cy, rx, ry, rot, 0, TAU);
     }
   }
+  let shC = null;
   function drawShadows(ctx, G, cs, lights) {
-    const nf = G.nightF || 0, dayA = 0.24 * (1 - nf), nightA = 0.34 * nf;
+    const nf = G.nightF || 0, V = AB.Hardcore.on() ? C().HARDCORE.view : null, dayA = (V ? V.day : 0.24) * (1 - nf), nightA = (V ? V.night : 0.34) * nf;
+    if (V && !ctx._sh) { // Хардкор: все тени в маленьком слое, при растягивании края сами становятся мягкими
+      const q = 3 * R.dpr, w = Math.ceil(R.cv.width / q), h = Math.ceil(R.cv.height / q), m = ctx.getTransform();
+      if (!shC) { shC = AB.canvas(w, h); }
+      if (shC.width !== w || shC.height !== h) { shC.width = w; shC.height = h; }
+      const g = shC.getContext('2d'); g._sh = 1;
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h);
+      g.setTransform(m.a / q, 0, 0, m.d / q, m.e / q, m.f / q);
+      drawShadows(g, G, cs, lights);
+      ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.imageSmoothingEnabled = true; ctx.drawImage(shC, 0, 0, w * q, h * q); ctx.restore();
+      return;
+    }
     if (dayA > 0.01) {
       const [dx, dy, len] = sunDir(G);
       ctx.beginPath();
@@ -2855,7 +2919,7 @@
       const vctx = visC.getContext('2d');
       vctx.globalCompositeOperation = 'source-over'; vctx.globalAlpha = 1;
       vctx.clearRect(0, 0, vw, vh);
-      const wr = vr / s / z, poly = visionPoly(W, me.x, me.y - 6, wr, VB);
+      const wr = vr / s / z, poly = AB.Hardcore.on() ? softPoly(W, me.x, me.y - 6, wr, VB) : visionPoly(W, me.x, me.y - 6, wr, VB);
       vctx.fillStyle = '#000'; vctx.beginPath();
       poly.forEach((p, i) => { const [sx, sy] = toS(p[0], p[1]); if (i) vctx.lineTo(sx / q, sy / q); else vctx.moveTo(sx / q, sy / q); });
       vctx.closePath(); vctx.fill();
@@ -2863,6 +2927,7 @@
       blot(vctx, CUT, center[0] / q, center[1] / q, vr / q, 1);
       fctx.globalAlpha = 1; fctx.imageSmoothingEnabled = true;
       fctx.drawImage(visC, 0, 0, vw * q, vh * q);
+      if (AB.Hardcore.on()) cut(center[0], center[1], vr, cfg.HARDCORE.view.gap); // между деревьями - лёгкая дымка, а не чёрные полосы
     } else cut(center[0], center[1], vr, 1);
     for (const st of G.structs) if (st.kind === 'tower') { const [sx, sy] = toS(st.x, st.y); cut(sx, sy, C().STRUCTURES.tower.vision * (AB.Sim.hasMod(st, 'light') ? 1.6 : 1) * z * s, 0.8); }
     for (const l of lights) { const [sx, sy] = toS(l[0], l[1]); cut(sx, sy, l[2] * z * s * 0.9, 0.85 * l[3]); }
@@ -3220,7 +3285,26 @@
     ctx.restore();
   }
 
+  // Хардкор: панели живут на своём слое и перерисовываются 20 раз в секунду, а не каждый кадр; курсор - каждый кадр
+  let hudC = null, hudT = 0, hudKey = '';
   R.hud = function (G, me, ui) {
+    if (!AB.Hardcore.on() || !ui) { hudDraw(G, me, ui); drawCursor(ui); return; }
+    const main = R.ctx, now = performance.now() / 1000, V = C().HARDCORE.view;
+    if (!hudC) hudC = AB.canvas(8, 8);
+    const key = [ui.mobPanel, ui.buildMode, ui.hoverSlot, ui.lvPlus, ui.tapSlot].join();
+    const size = hudC.width !== R.cv.width || hudC.height !== R.cv.height;
+    if (size || key !== hudKey || now - hudT >= (ui.touch ? 0.033 : V.hud) || now < hudT) {
+      if (size) { hudC.width = R.cv.width; hudC.height = R.cv.height; }
+      const g = hudC.getContext('2d');
+      g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, hudC.width, hudC.height);
+      R.hudDt = Math.min(0.1, Math.max(0, now - hudT)); hudT = now; hudKey = key;
+      R.ctx = g;
+      try { hudDraw(G, me, ui); } finally { R.ctx = main; }
+    }
+    main.save(); main.setTransform(1, 0, 0, 1, 0, 0); main.globalAlpha = 1; main.drawImage(hudC, 0, 0); main.restore();
+    drawCursor(ui);
+  };
+  function hudDraw(G, me, ui) {
     if (ui && ui.touch) return hudMobile(G, me, ui);
     const ctx = R.ctx, cfg = C();
     ctx.save(); ctx.setTransform(R.dpr, 0, 0, R.dpr, 0, 0);
@@ -3606,6 +3690,7 @@
       if (AB.Survival && AB.Survival.on(G)) { const al = AB.Survival.affixLabel(boss); if (al) bAff = ` · [${al.text}]`; }
       ctx.fillText(`☠ ${bossDef.name}${bAff} · ур. ${boss.lv || G.day}`, SW / 2, by + 4);
       bar(ctx, bx, by + 14, bw, 14, boss.hp / boss.maxHp, '#ff4a3a', '#8a1a14', `${Math.ceil(boss.hp)} / ${Math.round(boss.maxHp)}`);
+      if (AB.Hardcore.on()) { ctx.fillStyle = '#ffda82'; ctx.fillRect(bx + bw * cfg.HARDCORE.boss.rage - 1, by + 14, 2, 14); } // отметка второй фазы
       toastY = 160;
     }
     AB.FX.toasts.forEach((ts, i) => {
@@ -3626,8 +3711,10 @@
       ctx.fillText(`Возрождение у костра через ${Math.ceil(me.rs)} с`, SW / 2, SH / 2 + 20);
     }
     ctx.restore();
-    // курсор
-    if (ui && ui.mouse) {
+  }
+  function drawCursor(ui) {
+    const ctx = R.ctx;
+    if (ui && ui.mouse && !ui.touch) {
       ctx.save(); ctx.setTransform(R.dpr, 0, 0, R.dpr, 0, 0);
       const { x, y } = ui.mouse;
       ctx.strokeStyle = 'rgba(0,0,0,0.6)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(x, y, 8, 0, TAU); ctx.stroke();
@@ -3635,7 +3722,7 @@
       S().circle(ctx, x, y, 1.8, '#ffe7a8');
       ctx.restore();
     }
-  };
+  }
 
   /* ===================== МОБИЛЬНЫЙ ИНТЕРФЕЙС (телефон, планшет) =====================
    * Всегда видно: здоровье, сытость, время, панель навыков, кнопка «Съесть», джойстик.
@@ -3884,6 +3971,7 @@
       const bw = Math.min(300, SW - 40), bx = SW / 2 - bw / 2, by = toastY - 12;
       ctx.font = 'bold 12px "Nunito", system-ui'; ctx.textAlign = 'center'; ctx.fillStyle = '#ffb0a0'; ctx.fillText(`☠ ${bossDef.name} · ур. ${boss.lv || G.day}`, SW / 2, by);
       bar(ctx, bx, by + 8, bw, 12, boss.hp / boss.maxHp, '#ff4a3a', '#8a1a14', `${Math.ceil(boss.hp)} / ${Math.round(boss.maxHp)}`);
+      if (AB.Hardcore.on()) { ctx.fillStyle = '#ffda82'; ctx.fillRect(bx + bw * cfg.HARDCORE.boss.rage - 1, by + 8, 2, 12); }
       toastY += 40;
     }
     ctx.font = 'bold 13px "Nunito", system-ui'; ctx.textAlign = 'center';
@@ -3931,7 +4019,7 @@
   function minimap(ctx, G, me, SW, SH, opt) {
     if (!mini) return;
     const cfg = C(), W = G.W, sz = opt ? opt.sz : cfg.MINIMAP_SIZE;
-    mini.t -= 1 / 60;
+    mini.t -= AB.Hardcore.on() ? R.hudDt || 1 / 60 : 1 / 60;
     if (mini.dirty && mini.t <= 0) { mini.ctx.putImageData(mini.img, 0, 0); mini.dirty = false; mini.t = 0.3; }
     const x = opt ? opt.x : SW - sz - 18, y = opt ? opt.y : SH - sz - 18, cx = x + sz / 2, cy = y + sz / 2;
     const radar = opt && opt.radar;

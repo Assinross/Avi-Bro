@@ -304,7 +304,7 @@
       dying: 0, mark: 0, burn: null, slowT: 0, slowPct: 0, bladeT: 0, shotCd: 1 + rnd(), act: null, obT: {},
       xpk: (guard ? cfg.GUARD_XP_MULT : 1) * Math.max(1, Math.sqrt(power)), pw: power, lv,
     };
-    if (AB.isBoss(type)) { m.boss = true; m.hunter = true; m.contact = def.contact * dm; m.st = 'chase'; }
+    if (AB.isBoss(type)) { m.boss = true; m.hunter = true; m.contact = def.contact * dm; m.st = 'chase'; if (H.on()) { const B = cfg.HARDCORE.boss; m.hp *= B.hp[type]; m.maxHp *= B.hp[type]; m.speed *= B.speed; } }
     if (AB.Survival.on(G)) AB.Survival.affixSpawn(G, m); // Выживание: случайные аффиксы элиты
     G.monsters.push(m);
     return m;
@@ -389,7 +389,7 @@
     updateStructs(G, dt);
     updateMonsters(G, dt);
     updateDeer(G, dt);
-    updateTele(G, dt);
+    updateTele(G, dt); if (H.on()) H.zones(G, dt);
     updateProjectiles(G, dt);
     updateEnemyShots(G, dt);
     updateDrops(G, dt);
@@ -812,7 +812,7 @@
     if (p.sh > 0) { const ab = Math.min(p.sh, dmg); p.sh -= ab; dmg -= ab; if (dmg <= 0.01) { Sim.fx(G, { k: 'block', x: p.x, y: p.y }); return; } }
     }
     if (H.on()) {
-      dmg = Math.min(PA.damageIn(p, dmg, src) * PA.early(G), p.mhp * cfg.HARDCORE.hitLimit);
+      dmg = Math.min(PA.damageIn(p, dmg, src) * PA.early(G), p.mhp * (src && src.boss ? cfg.HARDCORE.boss.hit : cfg.HARDCORE.hitLimit));
       p.graceEnd = G.clock + cfg.HARDCORE.grace;
     }
     p.hp -= dmg;
@@ -1587,7 +1587,7 @@
         }
         continue;
       }
-      if (s.kind === 'kiln') { updateKiln(G, s); continue; }
+      if (s.kind === 'kiln') { updateKiln(G, s, dt); continue; }
       if (s.kind === 'workshop' || s.kind === 'townhall') continue;
       const modLv = 1 + cfg.MODULE_LEVELS.mult * ((s.ml || 1) - 1);
       if (G.debt > 0) continue;
@@ -1715,7 +1715,7 @@
         if (m.life <= 0 || !list.some(q => q.id === m.sum && !q.dying)) { m.dying = 0.8; continue; }
       }
       if (m.boss || m.es) summonTick(G, m, dt);
-      if (m.boss) { bossAI(G, m, dt); continue; }
+      if (m.boss) { if (H.on()) H.boss(G, m, dt); else bossAI(G, m, dt); continue; }
       const np = nearestPlayer(G, m.x, m.y);
       m.spCd -= dt;
       if (H.on() && (m.wu > 0 || m.rec > 0)) { H.melee(G, m, dt); continue; }
@@ -2087,7 +2087,9 @@
         }
       } else {
         const src = G.monsters.find(m => m.id === t.owner);
+        if (t.zn) H.leave(G, t);
         for (const p of G.players) if (!p.dead && inShape(t, p.x, p.y, C().PLAYER_RADIUS * 0.6)) {
+          if (src && src.boss && !(p.evadeEnd > G.clock)) src.landed = G.clock;
           damagePlayer(G, p, t.dmg, src);
           if (t.slow && !(H.on() && p.evadeEnd > G.clock)) { if (!(p.slowT > 0)) Sim.msg(G, `${t.sn || 'Паутина'}: скорость снижена`, p.id, '#dfe8ee'); p.slowT = t.slowTime; p.slowPct = t.slow; }
         }
@@ -2239,7 +2241,11 @@
     // только "активные" деревья (срублены, растут, трясутся): перебор всех ~25 тыс. каждый шаг был четвертью времени.
     // Раз в 5 с набор пересобирается полным проходом - на случай, если дерево изменилось где-то ещё
     G.treeScanT = (G.treeScanT || 0) - dt;
-    if (!W.treeAct || G.treeScanT <= 0) { G.treeScanT = 5; W.treeAct = new Set(W.trees.filter(t => t && !t.gone && (t.dead || t.shake > 0))); }
+    if (H.on() && W.treeAct) { // Хардкор: тот же обход частями, без рывка
+      const N = W.trees.length, n = Math.ceil(N * Math.min(dt, 0.1) / 5); let i = W.treeI || 0;
+      for (let k = 0; k < n; k++) { if (i >= N) i = 0; const t = W.trees[i++]; if (t && !t.gone && (t.dead || t.shake > 0)) W.treeAct.add(t); }
+      W.treeI = i;
+    } else if (!W.treeAct || G.treeScanT <= 0) { G.treeScanT = 5; W.treeAct = new Set(W.trees.filter(t => t && !t.gone && (t.dead || t.shake > 0))); }
     for (const t of W.treeAct) {
       if (t.gone || (!t.dead && !(t.shake > 0))) { W.treeAct.delete(t); continue; } // поляна локации или дерево успокоилось
       if (t.shake > 0) t.shake = Math.max(0, t.shake - dt);
@@ -2361,7 +2367,7 @@
     };
     b.mv = 0; b.cd -= dt; b.scan -= dt; b.sw = Math.max(0, (b.sw || 0) - dt);
     if (b.st === 2) { // везёт бревна
-      const kiln = S.botTo === 'kiln' && G.structs.find(s => s.kind === 'kiln');
+      const kiln = S.botTo === 'kiln' && G.structs.find(s => s.kind === 'kiln' && !(H.on() && s.logs >= cfg.HARDCORE.kiln.full));
       const tg = kiln || S;
       if (!moveTo(tg.x, tg.y + 30, 20)) return;
       if (kiln) { kiln.logs = (kiln.logs || 0) + b.n; b.n = 0; }
@@ -2395,19 +2401,30 @@
   }
 
   // Углежог: бревна из рюкзака уходят в печь; за каждые KILN.logsPerCoal бревен из печи выпадает уголь
-  function updateKiln(G, s) {
-    const K = C().KILN;
+  function updateKiln(G, s, dt) {
+    const K = C().KILN, HK = H.on() ? C().HARDCORE.kiln : null;
     for (const p of G.players) {
       if (p.dead || !(p.inv.wood > 0) || AB.dist2(p.x, p.y, s.x, s.y) > K.radius ** 2) continue;
       s.logs = (s.logs || 0) + p.inv.wood;
-      Sim.msg(G, `В углежог: бревна ×${p.inv.wood} (${s.logs % K.logsPerCoal}/${K.logsPerCoal} до угля)`, p.id, '#c8a06a');
+      Sim.msg(G, HK ? `В углежог: бревна ×${p.inv.wood}, всего в печи ${s.logs}` : `В углежог: бревна ×${p.inv.wood} (${s.logs % K.logsPerCoal}/${K.logsPerCoal} до угля)`, p.id, '#c8a06a');
       p.inv.wood = 0;
       Sim.fx(G, { k: 'build', x: s.x, y: s.y });
     }
+    if (HK) { // Хардкор: уголь обжигается не сразу, чтобы костёр рос постепенно
+      if (!(s.logs >= K.logsPerCoal)) return;
+      s.kT = (s.kT || 0) + dt;
+      if (s.kT < HK.burn) return;
+      s.kT = 0;
+    }
     while ((s.logs || 0) >= K.logsPerCoal) {
       s.logs -= K.logsPerCoal;
-      Sim.dropItem(G, 'coal', 1, s.x, s.y + s.r + 20, 12);
+      if (H.on()) { // Хардкор: уголь идёт через склад прямо в главный костёр (отправка - в updateMill)
+        G.store.coal = (G.store.coal || 0) + 1;
+        const f = G.fires.find(q => q.main);
+        Sim.msg(G, f && Sim.fuelFits(G, f, C().FUEL_VALUES.coal) ? `Уголь из печи ушёл в костёр: +${C().FUEL_VALUES.coal} топлива` : 'Костёр полон: уголь из печи ждёт на складе', -1, '#ffb36b');
+      } else Sim.dropItem(G, 'coal', 1, s.x, s.y + s.r + 20, 12);
       Sim.fx(G, { k: 'saw', x: s.x, y: s.y });
+      if (HK) break;
     }
   }
 
@@ -2815,7 +2832,7 @@
     } else if (kind === 'mill') {
       title = 'Лесопилка'; desc = 'Подойдите — бревна, железо, камень и шкуры из рюкзака выгрузятся (шкуры — в кладовую, лавка продаёт их сама; шкуры можно сдать и правым кликом). Пилит бревна в доски.';
       now = [`На складе: доски ${o.planks}, уголь ${o.coal || 0}, железо ${o.iron || 0}, камень ${o.stone || 0}, шкуры ${o.hides || 0}`, `Пилит одновременно: ${Sim.millLines(o)} бревна (сейчас ${(o.saws || []).length})`, `Бревна в очереди: ${o.logs}/${cfg.MILL.queueMax}`];
-      if (Sim.hasMod(o, 'robot')) now.push(`Робот-лесоруб возит бревна ${o.botTo === 'kiln' ? 'в углежог' : 'на лесопилку'}`);
+      if (Sim.hasMod(o, 'robot')) now.push(`Робот-лесоруб возит бревна ${H.on() ? (o.botTo === 'kiln' ? 'в углежог: топливо для костра' : 'на лесопилку: доски') : o.botTo === 'kiln' ? 'в углежог' : 'на лесопилку'}`);
       push('mill', 'Лесопилка', o.lvl, cfg.MILL.maxLevel, millLvlCost(o.lvl), o.up, 'any', `${Sim.millLines({ lvl: o.lvl + 1 })} бревен пилится одновременно`);
     } else {
       const S = cfg.STRUCTURES[o.kind], up = o.up || {}, bl = Sim.bl(o);
@@ -2825,7 +2842,7 @@
       if (o.kind === 'turret') { desc = 'Автоматически стреляет по монстрам. Урон растёт с инженерией владельца и с каждой ночью.'; now = [`Прочность: ${Math.round(o.hp)}/${Math.round(o.mhp)}`, o.mod ? 'Модуль «Наведение»' : 'Без модуля']; }
       if (o.kind === 'shop') { if (AB.Survival.on(G)) { desc = 'Контракт Выживания: не торгует - каждый уровень лавки повышает награду за босса.'; now = [`Контракт: +${Math.round(cfg.SV_CONTRACTS.shop * Sim.bl(o) * 100)}% к награде босса`]; } else { desc = 'Подойдите со шкурами, готовой едой или досками — товары сдаются и медленно продаются, рядом появляются монеты.'; now = [`Товаров: ${o.stockN !== undefined ? o.stockN : (o.stock || []).length}`, `Продажа: ${Math.round(Sim.shopSellTime(o) * 10) / 10} с/товар`]; } }
       if (o.kind === 'exchange') { if (AB.Survival.on(G)) { desc = 'Контракт Выживания: не майнит и не торгует - каждый уровень биржи повышает награду за босса (изредка ночь-обвал).'; now = [`Контракт: +${Math.round(cfg.SV_CONTRACTS.exchange * Sim.bl(o) * 100)}% к награде босса`]; } else { desc = 'Майнит монеты. Подойдите, чтобы покупать и продавать AviCoin.'; now = [`Майнинг: ${Sim.exMine(G, o)} $ раз в ${Math.round(Sim.exRate(o))} с`, `Курс: ${G.crypto.price} $`]; } }
-      if (o.kind === 'kiln') { desc = `Подойдите - бревна из рюкзака уйдут в печь. За каждые ${cfg.KILN.logsPerCoal} бревен из углежога выпадает уголь: отнесите его в главный костёр.`; now = [`Бревен в печи: ${(o.logs || 0) % cfg.KILN.logsPerCoal}/${cfg.KILN.logsPerCoal}`, `Прочность: ${Math.round(o.hp)}/${Math.round(o.mhp)}`]; }
+      if (o.kind === 'kiln') { desc = H.on() ? `Делает из бревен уголь - топливо для костра. ${cfg.KILN.logsPerCoal} бревен = 1 уголь = ${cfg.FUEL_VALUES.coal} топлива, это выгоднее, чем жечь бревна. Обжиг идёт около ${Math.round(cfg.HARDCORE.kiln.burn / 60)} минут, потом уголь сам уходит в главный костёр. Бревна отдайте, просто подойдя к печи, или пусть их возит робот-лесоруб.` : `Подойдите - бревна из рюкзака уйдут в печь. За каждые ${cfg.KILN.logsPerCoal} бревен из углежога выпадает уголь: отнесите его в главный костёр.`; now = [H.on() ? `Бревен в печи: ${o.logs || 0}` + (o.logs >= cfg.KILN.logsPerCoal ? ' - уголь обжигается' : `, для обжига нужно ${cfg.KILN.logsPerCoal}`) : `Бревен в печи: ${(o.logs || 0) % cfg.KILN.logsPerCoal}/${cfg.KILN.logsPerCoal}`, `Прочность: ${Math.round(o.hp)}/${Math.round(o.mhp)}`]; }
       if (o.kind === 'workshop') { desc = `Подойдите, чтобы улучшить топор. На ур. ${cfg.PICKAXE_CRAFT.workshopLevel} здесь делают кирку. Каждый уровень мастерской усиливает боевые навыки всех игроков.`; now = [`Урон навыков: +${Math.round(cfg.BUILD_UPGRADES.workshop.abDmg * (bl - 1) * 100)}%`]; }
       if (o.kind === 'townhall') { if (AB.Survival.on(G)) { desc = 'Контракт Выживания: каждый уровень ратуши повышает награду за босса.'; now = [`Контракт: +${Math.round(cfg.SV_CONTRACTS.townhall * Sim.bl(o) * 100)}% к награде босса`]; } else { desc = 'Снижает содержание всех построек и каждый рассвет собирает налог.'; now = [`Скидка на содержание: ${Sim.thDiscount(o)}%`, `Налог: ~${Sim.thTax(G, o)} $/день`]; } }
       if (o.kind === 'tower') push('tl', 'Вышка', o.tl || 1, cfg.TOWER_LEVELS.max, cfg.TOWER_LEVELS.cost[(o.tl || 1) - 1], up.tl, 'architect', `+${cfg.TOWER_LEVELS.hp * 100}% прочности, +${cfg.TOWER_LEVELS.range * 100}% дальности`);
@@ -3066,6 +3083,7 @@
         m.dying > 0 ? r1(m.dying) : 0, m.act ? m.act.k : 0, m.es ? [Math.round(m.es * 100) / 100, m.en] : 0, m.lv || 1, m.site >= 0 ? m.site : -1, m.aff ? m.aff.join(',') : 0, H.on() ? (m.stunT > 0 ? -2 : m.rec > 0 ? -1 : m.wu > 0 ? Math.ceil(100 * m.wu / m.wuMax) : 0) : m.wu > 0 ? (m.sup ? 2 : 1) : 0, m.el || 0]),
       pr: G.projs.map(p => [p.id, p.k, r1(p.x), r1(p.y), Math.round(p.vx), Math.round(p.vy), Math.round(p.d0 || 0)]),
       ep: G.eprojs.map(e => [r1(e.x), r1(e.y), Math.round(e.vx), Math.round(e.vy), e.lk || 0]),
+      hz: G.hz && G.hz.length ? G.hz.map(z => [z.k, r1(z.x), r1(z.y), z.r, Math.round(z.a * 100) / 100, z.len, z.w, Math.round(z.t / z.life * 100) / 100]) : 0,
       te: G.tele.map(t => [t.sh, r1(t.x), r1(t.y), t.r || 0, r1(t.a || 0), t.len || 0, t.w || 0, Math.round(t.t / t.dur * 100) / 100, t.fr, t.lk || 0]),
       stc: G.structs.map(q => [q.id, q.kind, r1(q.x), r1(q.y), Math.round(q.hp), Math.round(q.mhp), q.owner, q.armed ? 1 : 0, q.mod ? 1 : 0, r1(q.a), q.stock ? q.stock.length : 0, q.stock && q.stock.length ? Math.round(q.sellT / C().SHOP.sellTime * 100) / 100 : 0, q.tl || 1, q.cl || 1, q.ml || 1, q.up || {}, q.bl || 1, q.bmod || 0, q.logs || 0]),
       mc: G.merchant ? [G.merchant.x, G.merchant.y] : 0,
@@ -3155,6 +3173,7 @@
     G.projs = s.pr.map(a => ({ id: a[0], k: a[1], x: a[2], y: a[3], vx: a[4], vy: a[5], d0: a[6] || 0 }));
     G.eprojs = s.ep.map(a => ({ x: a[0], y: a[1], vx: a[2], vy: a[3], lk: a[4] || 0 }));
     G.tele = s.te.map(a => ({ sh: a[0], x: a[1], y: a[2], r: a[3], a: a[4], len: a[5], w: a[6], prog: a[7], fr: a[8], lk: a[9] }));
+    G.hz = (s.hz || []).map(a => ({ k: a[0], x: a[1], y: a[2], r: a[3], a: a[4], len: a[5], w: a[6], prog: a[7] }));
     G.structs = s.stc.map(a => ({ id: a[0], kind: a[1], x: a[2], y: a[3], hp: a[4], mhp: a[5], owner: a[6], armed: !!a[7], mod: !!a[8], a: a[9], r: cfg.STRUCTURES[a[1]].radius, stockN: a[10], sellP: a[11], tl: a[12], cl: a[13], ml: a[14], up: a[15], bl: a[16], bmod: a[17] || null, logs: a[18] || 0 }));
     G.merchant = s.mc ? { x: s.mc[0], y: s.mc[1] } : null;
     G.mines = s.mn.map(a => ({ x: a[0], y: a[1], look: a[2] || null }));

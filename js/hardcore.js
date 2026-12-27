@@ -146,6 +146,140 @@
     AB.Sim.fx(G, { k: 'claw', ...arc, missed });
   };
 
+  /* ---------------- БОССЫ ----------------
+   * m.seq - оставшиеся приёмы цепочки, m.landed - когда босс последний раз попал, m.ph - вторая фаза.
+   * G.hz - зоны на земле: log (ствол), mud (лужа), pull (притяжение). Замедление раздаёт хост, притяжение каждый считает своему герою. */
+  const vel = new WeakMap(); // скорость героя для упреждения
+  function track(G, dt) {
+    for (const p of G.players) {
+      let v = vel.get(p);
+      if (!v) { v = { x: p.x, y: p.y, vx: 0, vy: 0, at: -1 }; vel.set(p, v); }
+      if (v.at === G.clock) continue;
+      let vx = (p.x - v.x) / dt, vy = (p.y - v.y) / dt;
+      if (Math.hypot(vx, vy) < 220) { const k = Math.min(1, dt * 6); v.vx += (vx - v.vx) * k; v.vy += (vy - v.vy) * k; } // рывок и перенос не в счёт
+      v.x = p.x; v.y = p.y; v.at = G.clock;
+    }
+  }
+  // Куда герой добежит за t секунд, если не свернёт
+  function lead(p, t) {
+    const C = cfg().boss, v = vel.get(p), k = v && Math.random() < C.leadChance ? C.lead * t : 0;
+    return k ? [p.x + v.vx * k, p.y + v.vy * k] : [p.x, p.y];
+  }
+  const heading = p => { const v = vel.get(p); return v && Math.hypot(v.vx, v.vy) > 20 ? Math.atan2(v.vy, v.vx) : null; };
+  const zone = (G, z) => (G.hz || (G.hz = [])).push(Object.assign({ id: G.nextId++, t: 0, a: 0, len: 0, w: 0, r: 0 }, z));
+
+  function bossMove(G, m, k, p) {
+    const C = cfg().boss, M = C[k], S = AB.Sim, act = { k, t: 0, wind: M.wind, dur: M.wind + 0.25 };
+    const T = o => G.tele.push(Object.assign({ id: G.nextId++, t: 0, dur: M.wind, owner: m.id, dmg: m.dmg, fr: 0 }, o));
+    m.atk = M.wind; m.a = Math.atan2(p.y - m.y, p.x - m.x);
+    if (k === 'slam') { const [x, y] = lead(p, M.wind); T({ sh: 'c', x, y, r: M.r }); }
+    else if (k === 'stomp') T({ sh: 'c', x: m.x, y: m.y, r: M.r });
+    else if (k === 'logs') {
+      // ствол ложится поперёк пути, а если герой стоит - между ним и дорогой назад
+      const h = heading(p), a = (h === null ? m.a : h) + Math.PI / 2, d = h === null ? 60 : 98 * M.wind * 0.95;
+      const x = p.x + Math.cos(a - Math.PI / 2) * d - Math.cos(a) * M.len / 2, y = p.y + Math.sin(a - Math.PI / 2) * d - Math.sin(a) * M.len / 2;
+      T({ sh: 'l', x, y, a, len: M.len, w: M.w, lk: 'log', zn: { k: 'log', life: M.life, slow: M.slow } });
+    } else if (k === 'charge') {
+      const [x, y] = lead(p, M.wind + M.dash * 0.5), a = Math.atan2(y - m.y, x - m.x);
+      m.a = a; act.sx = m.x; act.sy = m.y; act.ex = m.x + Math.cos(a) * M.len; act.ey = m.y + Math.sin(a) * M.len; act.dash = M.dash; act.dur = M.wind + M.dash + 0.15;
+      T({ sh: 'l', x: m.x, y: m.y, a, len: M.len, w: M.w });
+    } else if (k === 'ring') {
+      const [x, y] = lead(p, M.wind), n = Math.min(M.n, M.max - G.monsters.filter(q => q.sum === m.id && !q.dying).length), a0 = Math.random() * 6.28;
+      for (let i = 0; i < n; i++) {
+        const a = a0 + i / n * Math.PI * 2, wx = x + Math.cos(a) * M.r, wy = y + Math.sin(a) * M.r;
+        if (!AB.freeSpot(G.W, wx, wy, 12)) continue;
+        const w = S.spawnMonster(G, 'wolf', wx, wy, false, 0, 1, m.lv);
+        w.hunter = true; w.st = 'chase'; w.nodrop = true; w.sum = m.id; w.life = M.life; w.xpk = 0; w.stunT = M.daze;
+      }
+      S.fx(G, { k: 'howl', x: m.x, y: m.y });
+    } else if (k === 'hex') {
+      const zn = { k: 'mud', life: M.life, slow: M.slow }, [x, y] = lead(p, M.wind), a0 = Math.random() * 6.28;
+      T({ sh: 'c', x, y, r: M.r, zn });
+      for (let i = 0; i < M.extra + (m.ph ? 1 : 0); i++) { const a = a0 + i * 2.1; T({ sh: 'c', x: p.x + Math.cos(a) * 115, y: p.y + Math.sin(a) * 115, r: M.r, dur: M.wind + 0.15, zn }); }
+    } else if (k === 'blink') {
+      S.fx(G, { k: 'blink', x: m.x, y: m.y });
+      const h = heading(p);
+      for (let i = 0; i < 20; i++) {
+        const a = h === null ? Math.random() * 6.28 : h + (Math.random() - 0.5) * (0.4 + i * 0.3), x = p.x + Math.cos(a) * M.ahead, y = p.y + Math.sin(a) * M.ahead;
+        if (AB.freeSpot(G.W, x, y, m.r)) { m.x = x; m.y = y; break; }
+      }
+      S.fx(G, { k: 'blink', x: m.x, y: m.y });
+    } else if (k === 'cone') { const [x, y] = lead(p, M.wind); m.a = Math.atan2(y - m.y, x - m.x); T({ sh: 'k', x: m.x, y: m.y, a: m.a, len: M.len, w: M.angle / 2 * Math.PI / 180 }); }
+    else if (k === 'quake') {
+      const [x, y] = lead(p, M.wind + M.delay * 2), a = Math.atan2(y - m.y, x - m.x); m.a = a;
+      for (const off of m.ph ? [-M.fan, 0, M.fan] : [0]) for (let i = 1; i <= M.n; i++)
+        T({ sh: 'c', x: m.x + Math.cos(a + off) * M.step * i, y: m.y + Math.sin(a + off) * M.step * i, r: M.r, dur: M.wind + i * M.delay });
+      act.dur = M.wind + M.n * M.delay + 0.2;
+    } else if (k === 'pull') {
+      zone(G, { k: 'pull', x: m.x, y: m.y, r: M.r, life: M.wind, own: m.id });
+      T({ sh: 'c', x: m.x, y: m.y, r: M.stomp });
+    }
+    m.act = act;
+  }
+
+  H.boss = function (G, m, dt) {
+    const C = cfg().boss, S = AB.Sim, K = C.kinds[m.type];
+    track(G, dt);
+    m.atk = Math.max(0, (m.atk || 0) - dt); m.ctT = (m.ctT || 0) - dt;
+    if (!m.ph && m.hp <= m.maxHp * C.rage) {
+      m.ph = 1; m.speed *= C.rageSpeed;
+      S.msg(G, window.CONFIG.BOSSES[m.type].name + ' в ярости! Удары идут чаще', -1, '#ff6a5a'); S.fx(G, { k: 'howl', x: m.x, y: m.y });
+    }
+    if (m.act) {
+      const a = m.act;
+      a.t += dt; m.vx = m.vy = 0;
+      if (a.dash && a.t >= a.wind) {
+        const k = Math.min(1, (a.t - a.wind) / a.dash), W = G.W;
+        m.x = AB.clamp(AB.lerp(a.sx, a.ex, k), m.r, W.size - m.r); m.y = AB.clamp(AB.lerp(a.sy, a.ey, k), m.r, W.size - m.r);
+        if (k >= 1) { const r = AB.resolveCollision(W, m.x, m.y, m.r); m.x = r[0]; m.y = r[1]; }
+      }
+      if (a.t < a.dur) return;
+      m.act = null;
+      if (m.seq.length) return; // следующий приём цепочки - в следующем кадре
+      m.atkCd = m.ph ? C.ragePause : C.pause;
+      if (!(m.landed >= m.seqAt)) { m.rec = C.open; m.atkCd += C.open; if (!m.openMsg) { m.openMsg = 1; S.msg(G, 'Босс промахнулся и открыт: бей!', -1, '#89ffdd'); } }
+      return;
+    }
+    if (m.rec > 0) { m.rec -= dt; m.vx = m.vy = 0; return; }
+    let p = null, d = Infinity;
+    for (const q of G.players) if (!q.dead && !q.left) { const e = AB.dist(q.x, q.y, m.x, m.y); if (e < d) { d = e; p = q; } }
+    if (!p) { m.seq = []; m.vx = m.vy = 0; return; }
+    if (m.seq && m.seq.length) { bossMove(G, m, m.seq.shift(), p); return; }
+    m.a = Math.atan2(p.y - m.y, p.x - m.x);
+    if (m.atkCd <= 0 && d < 400) {
+      // топот и взмах хороши только вплотную, рывок и остальное - на любом расстоянии
+      const fits = q => q[0] !== 'stomp' && q[0] !== 'cone' || d < 170, all = (m.ph ? K.one.concat(K.two) : K.one).filter(fits), other = all.filter(q => q !== m.last);
+      const seq = m.last = (other.length ? other : all)[Math.floor(Math.random() * (other.length || all.length))];
+      if (!m.tip) { m.tip = 1; S.msg(G, K.tip, -1, '#ffda82'); }
+      m.seq = seq.slice(); m.seqAt = G.clock; bossMove(G, m, m.seq.shift(), p);
+      return;
+    }
+    const sp = m.speed * (m.slowT > 0 ? 1 - Math.min(40, m.slowPct) / 100 : 1), ox = m.x, oy = m.y;
+    if (d > m.r + 20) { const r = AB.resolveCollision(G.W, m.x + Math.cos(m.a) * sp * dt, m.y + Math.sin(m.a) * sp * dt, m.r * 0.6); m.x = r[0]; m.y = r[1]; }
+    for (const s of G.structs) if (AB.dist2(m.x, m.y, s.x, s.y) < (m.r + s.r) ** 2) s.hp -= m.dmg * dt; // ломает постройки на пути
+    m.vx = (m.x - ox) / Math.max(dt, 0.001); m.vy = (m.y - oy) / Math.max(dt, 0.001);
+    if (d < m.r + window.CONFIG.PLAYER_RADIUS + 6 && m.ctT <= 0) { m.ctT = C.contactCd; m.atk = 0.2; S.damagePlayer(G, p, m.contact, m); }
+  };
+  // Удар по зоне оставляет след: t.zn = { k, life, slow }
+  H.leave = (G, t) => zone(G, { k: t.zn.k, x: t.x, y: t.y, r: t.r || 0, a: t.a || 0, len: t.len || 0, w: t.w || 0, sh: t.sh, life: t.zn.life, slow: t.zn.slow, own: t.owner });
+  H.zones = function (G, dt) {
+    if (!G.hz || !G.hz.length) return;
+    G.hz = G.hz.filter(z => (z.t += dt) < z.life && G.monsters.some(m => m.id === z.own && !m.dying));
+    for (const z of G.hz) if (z.slow) for (const p of G.players)
+      if (!p.dead && !(p.evadeEnd > G.clock) && AB.inShape(z, p.x, p.y, 0)) { p.slowPct = p.slowT > 0 ? Math.max(p.slowPct || 0, z.slow) : z.slow; p.slowT = Math.max(p.slowT || 0, 0.2); }
+  };
+  // Притяжение голема: двигает своего героя и у хоста, и у гостя
+  H.drift = function (G, p, dt) {
+    if (!p || p.dead || !G.hz) return;
+    for (const z of G.hz) if (z.k === 'pull') {
+      const d = AB.dist(p.x, p.y, z.x, z.y);
+      if (d > z.r || d < 40) continue;
+      const { a, moving } = p;
+      AB.movePlayer(G.W, p, (z.x - p.x) / d, (z.y - p.y) / d, cfg().boss.pull.speed * dt / AB.playerSpeed(p));
+      p.a = a; p.moving = moving;
+    }
+  };
+
   H.lamps = function (G) {
     const L = cfg().lamp;
     for (const d of G.W.lamps) {

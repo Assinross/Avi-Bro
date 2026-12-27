@@ -107,13 +107,21 @@
     return b[i];
   };
 
-  // Собираем все звуки заранее, по одному в свободные мгновения, чтобы в бою не было заминки
+  // Собираем все звуки заранее в отдельном потоке: кадры игры не ждут. Нет потока - по одному в свободные мгновения
   let warm = 0;
   T.warm = function () {
     if (warm) return; warm = 1;
     const list = T.names.flatMap(k => [0, 1, 2].map(i => [k, i])).sort((a, b) => a[1] - b[1]), idle = window.requestIdleCallback || (f => setTimeout(f, 30));
+    const byIdle = () => { warm = 1; idle(step); };
     const step = () => { const q = list.shift(); if (!q) { warm = 2; return; } T.sample(q[0], q[1]); idle(step, { timeout: 200 }); };
-    idle(step);
+    let w = null;
+    try {
+      w = new Worker(URL.createObjectURL(new Blob([`const SR=${SR},TAU=Math.PI*2;${render}${level}onmessage=e=>{const [k,i,dur,ls,loud]=e.data,d=level(render(dur,ls),loud);postMessage([k,i,d],[d.buffer]);};`], { type: 'text/javascript' })));
+    } catch (e) { byIdle(); return; }
+    let left = list.length;
+    w.onmessage = e => { const [k, i, d] = e.data, b = bank[k] || (bank[k] = []); if (!b[i]) b[i] = d; if (!--left) { warm = 2; w.terminate(); } };
+    w.onerror = () => { w.terminate(); if (warm !== 2) byIdle(); };
+    for (const [k, i] of list) { const [dur, layers] = D[k][3]([1, 0.94, 1.06][i]); w.postMessage([k, i, dur, layers, D[k][0]]); }
   };
   T.ready = () => warm === 2;
 
